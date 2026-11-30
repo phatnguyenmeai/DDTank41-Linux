@@ -1,834 +1,923 @@
 ﻿<%@ Page Title="" Language="C#" MasterPageFile="~/Site.Master" AutoEventWireup="true" CodeBehind="sendMail5Item.aspx.cs" Inherits="AdminGunny.Admin.sendMail5Item" %>
 <asp:Content ID="Content1" ContentPlaceHolderID="HeadContent" runat="server">
     <style type="text/css">
-        
-        .style1445
-        {
-            min-height: 271px;
-            
+        .send-shell {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
         }
-        .style1448
-        {
-            background: #C4C4C4;
-            text-align: center;
-            height: 25px;
-            width: 895px;
+
+        /* Sub-tabs: Gửi Vật Phẩm / Gửi Xu */
+        .subtab-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
         }
-        .style1450
-        {
-             display:none;
+
+        .subtabs {
+            display: inline-flex;
+            gap: 6px;
+            background: rgba(2, 6, 23, 0.58);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            border-radius: 14px;
+            padding: 5px;
         }
-        .style1451
-        {
-            background: #15222E;
-            width: 80px;
-            text-align: center;
-            height: 25px;
-            cursor:pointer;
-            color: #B0D551;
+
+        .subtab-btn {
+            border: none;
+            background: transparent;
+            color: #94a3b8;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 700;
+            padding: 9px 18px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
         }
-        
-        .style1453
-        {
-            width: 200px;
-            text-align: center;
-            height: 25px;
-            background: #15222E;
-             cursor:pointer;
-             color: #B0D551;
+
+        .subtab-btn:hover {
+            color: #fff;
         }
-        .style1454
-        {
-            border: thin #000080;
-            width: 503px;
+
+        .subtab-btn.active {
+            background: linear-gradient(135deg, #fde68a 0%, #fbbf24 55%, #f59e0b 100%);
+            color: #1c1000;
+            box-shadow: 0 6px 18px rgba(245, 158, 11, 0.36);
         }
-        .style1455
-        {
-            width: 503px;
-            color: #003366;
-            font-size: medium;
+
+        /* Quick Search by Item ID */
+        .quick-search {
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
-        .style1457
-        {
-            width: 170px;
+
+        .quick-search input[type="text"] {
+            width: 195px;
+            height: 38px;
         }
-        .style1458
-        {
-            width: 493px;
-            height: 180px;
+
+        .quick-search .btn-search {
+            height: 38px;
+            padding: 0 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            background: rgba(56, 189, 248, 0.16);
+            color: #bae6fd;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.18s ease;
         }
-        .style1462
-        {
+
+        .quick-search .btn-search:hover {
+            background: #38bdf8;
+            color: #082f49;
+        }
+
+        /* Main 2-column layout for Gửi Vật Phẩm */
+        .mail-grid {
+            display: grid;
+            grid-template-columns: minmax(380px, 470px) 1fr;
+            gap: 18px;
+            align-items: start;
+        }
+
+        .panel-card {
+            background: rgba(2, 6, 23, 0.48);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            border-radius: 18px;
+            padding: 18px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+
+        .card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+        }
+
+        .card-title {
+            font-size: 15px;
+            font-weight: 800;
+            color: #fde68a;
+            letter-spacing: 0.01em;
+        }
+
+        .card-badge {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #cbd5e1;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+        }
+
+        /* Form Fields */
+        .form-row {
+            margin-bottom: 12px;
+        }
+
+        .form-row label {
+            display: block;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #cbd5e1;
+            margin-bottom: 5px;
+        }
+
+        .form-row input[type="text"],
+        .form-row textarea,
+        .form-row select {
             width: 100%;
         }
-        .style1463
-        {
-            width: 165px;
-            height: 110px;
+
+        .form-row textarea {
+            height: 82px;
+            resize: vertical;
         }
-        .style1464
-        {
-            height: 110px;
+
+        .form-split {
+            display: grid;
+            grid-template-columns: 1fr 140px;
+            gap: 10px;
         }
-        .style1465
-        {
-            color: #003366;
+
+        .tip-banner {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #fde68a;
+            background: rgba(251, 191, 36, 0.09);
+            border: 1px solid rgba(251, 191, 36, 0.25);
+            border-radius: 10px;
+            padding: 8px 11px;
+            margin-bottom: 14px;
         }
-        .style1466
-        {
-            border: thin #000080 solid;
+
+        /* 5 Attachment Slots + Send CTA */
+        .slots-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+
+        .slot-card {
+            background: rgba(15, 23, 42, 0.78);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            border-radius: 14px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: border-color 0.2s, transform 0.2s;
+        }
+
+        .slot-card:hover {
+            border-color: rgba(251, 191, 36, 0.55);
+            transform: translateY(-1px);
+        }
+
+        .slot-preview {
+            height: 84px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at center, rgba(251, 191, 36, 0.08), rgba(2, 6, 23, 0.7));
+            padding: 6px;
+            text-align: center;
+        }
+
+        .slot-preview img {
+            max-width: 68px !important;
+            max-height: 68px !important;
+            object-fit: contain;
+            filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+        }
+
+        .slot-empty {
+            font-size: 12px;
+            font-weight: 600;
+            color: #64748b;
+        }
+
+        .slot-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            border-top: 1px solid rgba(148, 163, 184, 0.16);
+        }
+
+        .slot-btn {
+            border: none;
+            background: rgba(30, 41, 59, 0.65);
+            color: #cbd5e1;
+            font-family: inherit;
+            font-size: 11.5px;
+            font-weight: 700;
+            padding: 7px 4px;
+            cursor: pointer;
+            transition: all 0.16s ease;
+        }
+
+        .slot-btn + .slot-btn {
+            border-left: 1px solid rgba(148, 163, 184, 0.16);
+        }
+
+        .slot-btn.opt:hover {
+            background: rgba(56, 189, 248, 0.22);
+            color: #7dd3fc;
+        }
+
+        .slot-btn.del:hover {
+            background: rgba(244, 63, 94, 0.22);
+            color: #fda4af;
+        }
+
+        .slot-send-box {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px;
+            border-radius: 14px;
+            background: linear-gradient(145deg, rgba(251, 191, 36, 0.14), rgba(16, 185, 129, 0.1));
+            border: 1px dashed rgba(251, 191, 36, 0.45);
+        }
+
+        #Button1.btn-send-mail {
             width: 100%;
-            height: 110px;
-        }
-        .style1468
-        {
-            text-align: center;
-            height: 30px;
-            color: #B0D551;
-            background-color: #15222E;
+            height: 54px;
+            border: none;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 800;
+            color: #1c1000;
+            background: linear-gradient(135deg, #fef08a 0%, #fbbf24 50%, #f97316 100%);
+            box-shadow: 0 10px 24px rgba(245, 158, 11, 0.4);
             cursor: pointer;
         }
-        .style1469
-        {
-            height: 473px;
-            border: thin #000080 solid;
-            width: 410px;
-            padding-left: 7px;
-            padding-right: 6px;
-        text-align: left;
-    }
-        .style1470
-        {
-            height: 110px;
-            text-align: center;
-            font-size: large;
-            color: #000080;
+
+        #Button1.btn-send-mail:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 14px 28px rgba(249, 115, 22, 0.5);
         }
-        .style1471
-        {
-            border: thin #000080 solid;
-            width: 30%;
-        }
-        .style1473
-        {
-            text-align: center;
-            height: 40px;
-            font-size: large;
-        }
-        .style1474
-        {
-            text-align: right;
-            height: 25px;
-        }
-        .style1475
-        {
-            text-align: right;
-            height: 25px;
-            width: 121px;
-        }
-        .style1476
-        {
-            height: 537px;
-            width: 1057px;
-            margin-bottom: 10px;
-        }
-        .style1477
-        {
-            width: 71px;
-            height: 31px;
-            font-size: medium;
-            font-weight: bold;
-            color: #003366;
-        }
-        .style1478
-        {
-            height: 25px;
-            width: 539px;
-            margin-top: 2px;
-            margin-left: 0px;
-            padding-left: 0px;
-        }
-        
-        
-        .style1479
-        {
-            min-width: 194px;
-            background-color: #006699;
-            color: #FFFFFF;
-            padding:10px 10px 10px 10px;
-            display:none;
-            position:absolute;
-            top:40%;
-            left:40%;
-            z-index:455;
-        }
-        
-        
-        .style1480
-        {
-            height: 28px;
-            width: 72px;
-            color: #E71C18;
-        }
-        
-        
-        .style1481
-        {
-            border: thin #000080;
-            width: 503px;
-            height: 30px;
-            color: #003366;
-        }
-        .style1482
-        {
-            width: 373px;
-        }
-        
-        
-        .style1483
-        {
-            width: 100px;
-            height: 20px;
-        }
-        
-        
-        .style1484
-        {
-            width: 110px;
-            background-image: url('../Images/default.png');
-            background-repeat: no-repeat;
-            background-position: center;
-            text-align: center;
-        }
-        
-        
-        .style1485
-        {
-            background: #15222E;
-            width: 90px;
-            text-align: center;
-            height: 25px;
+
+        .btn-clear-form {
+            width: 100%;
+            padding: 6px 8px;
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(15, 23, 42, 0.7);
+            color: #94a3b8;
+            font-size: 11.5px;
+            font-weight: 600;
             cursor: pointer;
-            color: #B0D551;
         }
-        
-        
-        .style1486
-        {
-            font-size: x-small;
-            color: #FF0000;
-        }
-        .style1487
-        {
-            font-size: x-small;
-            color: #800000;
-        }
-        
-        
-        .auto-style1
-        {
-            color: #FF0000;
-        }
-        .auto-style2
-        {
-            color: #800000;
-        }
-        
-        
-        </style>
-        <script type="text/javascript">
-            var btn_close = '<p style="width: 100%; height:18px; text-align:center;"><a style="font-size: 15px; font-weight: bold;" href="javascript:void(0);" onclick="hide_customitem();">[Đóng]</a></p>';
-            
-            //some function here
-                       
-            function custom_Items(slotIDs, keys) {
-                var HiddenItem = $("#HiddenItem" + slotIDs);
-                var msgbox = $("#custom_ItemsContent");
-                //show loading....
-                msgbox.html('<img src="../Images/uber-loading.gif"/>');
-                if (HiddenItem.val() != "") {
-                    $.ajax({
-                        type: 'GET',
-                        url: 'customItem.aspx',
-                        data: 'IDs=' + HiddenItem.val() + '&keys=' + keys + ',' + slotIDs,
-                        success: function (data) {
-                            show_customitem();
-                            $('#custom_ItemsContent').html(data);
-                            showSlotOptions(slotIDs);
 
-                        }
-                    });
-                }
-                else {
-                    show_customitem();
-                    $('#custom_ItemsContent').html("Slot " + slotIDs + " không có item không thể tuỳ chọn!" + btn_close);
-                }
+        .btn-clear-form:hover {
+            color: #fff;
+            border-color: rgba(248, 250, 252, 0.4);
+        }
+
+        /* Right Panel: Item Catalog + Categories */
+        .catalog-body {
+            display: grid;
+            grid-template-columns: 1fr 165px;
+            gap: 14px;
+            align-items: start;
+        }
+
+        #list_Items {
+            min-height: 446px;
+            background: rgba(15, 23, 42, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: 14px;
+            padding: 12px;
+            overflow: auto;
+        }
+
+        #list_Items > div:first-child {
+            color: #fde68a !important;
+            font-size: 15px !important;
+            margin: 0 0 10px 0 !important;
+            height: auto !important;
+        }
+
+        #list_Items table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 8px;
+        }
+
+        #list_Items table td {
+            background: rgba(2, 6, 23, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            border-radius: 12px;
+            padding: 4px;
+            text-align: center;
+            transition: all 0.18s ease;
+            cursor: pointer;
+        }
+
+        #list_Items table td:hover {
+            border-color: #fbbf24;
+            background: rgba(251, 191, 36, 0.14);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(251, 191, 36, 0.16);
+        }
+
+        #list_Items span {
+            color: #94a3b8 !important;
+            display: block;
+            margin-top: 8px;
+            font-size: 12px !important;
+        }
+
+        .grid-loading {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            min-height: 360px;
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        /* Category Sidebar (rendered by ShowLoadMenu -> #NavigationMenu2) */
+        .cat-sidebar {
+            max-height: 446px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .cat-sidebar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .cat-sidebar::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 999px;
+        }
+
+        #NavigationMenu2 ul.level1 {
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 4px !important;
+            list-style: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        #NavigationMenu2 ul.level1 li a {
+            display: block !important;
+            width: 100%;
+            padding: 7px 11px !important;
+            border-radius: 9px !important;
+            background: rgba(15, 23, 42, 0.72) !important;
+            border: 1px solid rgba(148, 163, 184, 0.16) !important;
+            color: #cbd5e1 !important;
+            font-size: 12.5px !important;
+            font-weight: 600 !important;
+            text-align: left;
+            transition: all 0.16s ease;
+        }
+
+        #NavigationMenu2 ul.level1 li a:hover {
+            background: rgba(251, 191, 36, 0.16) !important;
+            border-color: rgba(251, 191, 36, 0.45) !important;
+            color: #fff !important;
+            transform: translateX(2px);
+        }
+
+        #NavigationMenu2 ul.level1 li a.cat-active {
+            background: linear-gradient(135deg, #fde68a 0%, #f59e0b 100%) !important;
+            border-color: transparent !important;
+            color: #1c1000 !important;
+            font-weight: 800 !important;
+        }
+
+        #show_smartpaginator {
+            margin-top: 12px;
+        }
+
+        /* Send Money Tab */
+        .money-wrap {
+            display: none;
+            max-width: 560px;
+            margin: 6px auto;
+        }
+
+        .money-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .preset-row {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 18px;
+        }
+
+        .preset-label {
+            font-size: 12px;
+            color: #94a3b8;
+            font-weight: 600;
+        }
+
+        .preset-chip {
+            padding: 5px 11px;
+            border-radius: 999px;
+            border: 1px solid rgba(52, 211, 153, 0.4);
+            background: rgba(16, 185, 129, 0.14);
+            color: #a7f3d0;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.16s ease;
+        }
+
+        .preset-chip:hover {
+            background: #10b981;
+            color: #022c22;
+        }
+
+        #TxtSend.btn-send-money {
+            width: 100%;
+            height: 46px;
+            border: none;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 800;
+            color: #031522;
+            background: linear-gradient(135deg, #6ee7b7 0%, #10b981 52%, #0284c7 100%);
+            box-shadow: 0 10px 24px rgba(16, 185, 129, 0.36);
+            cursor: pointer;
+        }
+
+        #TxtSend.btn-send-money:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 14px 28px rgba(14, 165, 233, 0.45);
+        }
+
+        @media (max-width: 980px) {
+            .mail-grid {
+                grid-template-columns: 1fr;
             }
-            
-            function call_checkcount(count, getIDs) {
-                var maxmincount = parseInt($("#TxtCount").val());
-                var HiddenCount = $("#HiddenCount" + getIDs);
-                if (maxmincount < 1) {
-                    $("#miniPanelContent").html("Nhỏ nhất là 1.");
-                    tb_showMiniPanel();
-                } else if (maxmincount > count) {
-                    $("#miniPanelContent").html("Lớn nhất là " + count + ".");
-                    tb_showMiniPanel();
-                }
-                else {
-                    if ($("#TxtCount").val() != '') {
-                        var digits = "0123456789";
-                        var temp;
-                        for (var i = 0; i < $("#TxtCount").val().length; i++) {
-                            temp = $("#TxtCount").val().substring(i, i + 1);
-                            if (digits.indexOf(temp) == -1) {
-                                //alert("Please enter correct zip code");
-                                $("#miniPanelContent").html("Bạn phải nhập vào một số từ 0-9! ");
-                                tb_showMiniPanel();
-                                $("#TxtCount").focus();
-                                $("#TxtCount").val("");
-                                return false;
-                            }
-                        }
-                        hide_printTBCount();
-                        HiddenCount.val(maxmincount);
-                    } else { $("#miniPanelContent").html("Bạn chưa nhập số lượng!"); tb_showMiniPanel(); return false; }
+        }
 
-
-                }
-
+        @media (max-width: 640px) {
+            .catalog-body {
+                grid-template-columns: 1fr;
             }
-            function printTBCount(count, getIDs) {
-                var container = '<div id="get_count" style=" width: 147px; height: 72px; background-color: #006699;">';
-                container += '<table style="width: 145px; height: 70px;"><tr>';
-                container += '<td style="width: 79px; height: 30px; color: #FFFFFF;">';
-                container += 'Số Lượng:</td><td style="height: 30px; text-align: center;">';
-                container += '<input id="TxtCount" style="width: 50px; text-align: center;" value="1" type="text" /></td>';
-                container += '</tr><tr><td class="style15" colspan="2">';
-                container += '<input id="Bt_checkcount" onclick="call_checkcount(' + count + ', ' + getIDs + ');" type="button" value="Xác nhận" /></td>';
-                container += '</tr></table></div>';
-                $("#printTBCount").html(container);
-                show_printTBCount();
+            .cat-sidebar {
+                max-height: 160px;
             }
-            function call_addItems(GoodIDs, count) {
-                //start function
+            .money-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
 
-                var msgbox;
-                var errors = 0;
-                var HiddenItem1 = $("#HiddenItem1");
-                var HiddenItem2 = $("#HiddenItem2");
-                var HiddenItem3 = $("#HiddenItem3");
-                var HiddenItem4 = $("#HiddenItem4");
-                var HiddenItem5 = $("#HiddenItem5");
-              
-                if (HiddenItem1.val() == "") {
-                    HiddenItem1.val(GoodIDs)
-                    msgbox = $("#td_item1");
-                    if (count > 1) {
-                      printTBCount(count, 1);
-                   } else {$("#HiddenCount1").val("1"); }
-              }
+    <script type="text/javascript">
+        var btn_close = '<p style="width:100%; text-align:center; margin-top:12px;"><a href="javascript:void(0);" onclick="hide_customitem();">Đóng</a></p>';
 
-                else if (HiddenItem2.val() == "") {
-                    HiddenItem2.val(GoodIDs)
-                    msgbox = $("#td_item2");
+        function custom_Items(slotIDs, keys) {
+            var HiddenItem = $("#HiddenItem" + slotIDs);
+            var msgbox = $("#custom_ItemsContent");
+            msgbox.html('<img src="../Images/uber-loading.gif"/>');
+            if (HiddenItem.val() != "") {
+                $.ajax({
+                    type: 'GET',
+                    url: 'customItem.aspx',
+                    data: 'IDs=' + HiddenItem.val() + '&keys=' + keys + ',' + slotIDs,
+                    success: function (data) {
+                        show_customitem();
+                        $('#custom_ItemsContent').html(data);
+                        showSlotOptions(slotIDs);
+                    }
+                });
+            } else {
+                show_customitem();
+                $('#custom_ItemsContent').html("Ô #" + slotIDs + " đang trống, hãy chọn vật phẩm trước!" + btn_close);
+            }
+        }
+
+        function call_checkcount(count, getIDs) {
+            var raw = $.trim($("#TxtCount").val());
+            var maxmincount = parseInt(raw, 10);
+            var HiddenCount = $("#HiddenCount" + getIDs);
+            if (raw == '' || isNaN(maxmincount)) {
+                $("#miniPanelContent").html("Bạn phải nhập một số hợp lệ từ 1 đến " + count + "!");
+                tb_showMiniPanel();
+                return false;
+            }
+            if (maxmincount < 1) {
+                $("#miniPanelContent").html("Số lượng nhỏ nhất là 1.");
+                tb_showMiniPanel();
+            } else if (maxmincount > count) {
+                $("#miniPanelContent").html("Số lượng lớn nhất là " + count + ".");
+                tb_showMiniPanel();
+            } else {
+                hide_printTBCount();
+                HiddenCount.val(maxmincount);
+            }
+        }
+
+        function printTBCount(count, getIDs) {
+            var container = '<div id="get_count">'
+                + '<div style="font-weight:800;color:#fde68a;margin-bottom:10px;text-align:center;">Nhập số lượng vật phẩm</div>'
+                + '<div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px;">'
+                + '<label for="TxtCount" style="color:#cbd5e1;font-weight:600;">Số lượng (1-' + count + '):</label>'
+                + '<input id="TxtCount" style="width:90px;text-align:center;" value="1" type="text" />'
+                + '</div>'
+                + '<div style="text-align:center;">'
+                + '<input id="Bt_checkcount" onclick="call_checkcount(' + count + ', ' + getIDs + ');" type="button" value="Xác nhận" />'
+                + '</div></div>';
+            $("#printTBCount").html(container);
+            show_printTBCount();
+            setTimeout(function () { $("#TxtCount").focus().select(); }, 50);
+        }
+
+        function call_addItems(GoodIDs, count) {
+            var msgbox;
+            var errors = 0;
+            for (var s = 1; s <= 5; s++) {
+                if ($("#HiddenItem" + s).val() == "") {
+                    $("#HiddenItem" + s).val(GoodIDs);
+                    msgbox = $("#td_item" + s);
                     if (count > 1) {
-                        printTBCount(count, 2);
-                    } else { $("#HiddenCount2").val("1"); }
+                        printTBCount(count, s);
+                    } else {
+                        $("#HiddenCount" + s).val("1");
+                    }
+                    break;
                 }
-                else if (HiddenItem3.val() == "") {
-                    HiddenItem3.val(GoodIDs)
-                    msgbox = $("#td_item3");
-                    if (count > 1) {
-                        printTBCount(count, 3);
-                    } else { $("#HiddenCount3").val("1"); }
-                }
-                else if (HiddenItem4.val() == "") {
-                    HiddenItem4.val(GoodIDs)
-                    msgbox = $("#td_item4");
-                    if (count > 1) {
-                        printTBCount(count, 4);
-                    } else { $("#HiddenCount4").val("1"); }
-                }
-                else if (HiddenItem5.val() == "") {
-                    HiddenItem5.val(GoodIDs)
-                    msgbox = $("#td_item5");
-                    if (count > 1) {
-                        printTBCount(count, 5);
-                    } else { $("#HiddenCount5").val("1"); }
-                }
-                else {
+                if (s === 5) {
                     errors = 1;
-                    msgbox = $("#miniPanelContent");
-                    msgbox.html("Item đính kèm tối đa là 5 Item! Bạn đã đạt gới hạn.")
-                    //msgbox.html(HiddenItem1.val() + "|" + HiddenItem2.val() + "|" + HiddenItem3.val() + "|" + HiddenItem4.val() + "|" + HiddenItem5.val())
+                    $("#miniPanelContent").html("Đã đạt tối đa 5 vật phẩm đính kèm! Hãy xóa bớt hoặc gửi thư trước.");
                     tb_showMiniPanel();
-
-                }
-                //show loading....
-                if (errors == 0) {
-                    msgbox.html('<img src="../Images/uber-loading.gif"/>');
-                    //request data
-                    var $j = jQuery;
-                    $j.ajax({
-                        type: "POST",
-                        url: "mainRequest.ashx/AddItemsMail",
-                        data: "{GoodIDs:" + GoodIDs + ",Keys:'default',isPopup:1}",
-                        contentType: "application/json; charset=utf-8",
-                        dataType: "json",
-                        success: function (message) {
-                            //show data
-                            msgbox.html(message.d);
-                            setSlotOptions(msgbox.attr("id").replace("td_item", ""), message.d);
-                            //tb_showsearchPanel();
-                        },
-                        error: function (errormessage) {
-                            //show error
-                            msgbox.html(errormessage.responseText);
-                        }
-
-                    });
-                    //end function  
                 }
             }
-            function clearForm() {
-                $('#mainForm').resetForm();
-                $("#TextArea1").val("");
-                //$("#TxtUserName").val("");
-                $("#TxtTitle").val("");
-                var getParam;
-                for (var s = 1; s < 6; s++) {
-                    getParam = $("#HiddenCount" + s);
-                    getParam.val("1");
-                    getParam = $("#HiddenValid" + s);
-                    getParam.val("0");
-                    getParam = $("#HiddenStreng" + s);
-                    getParam.val("0");
-                    getParam = $("#HiddenAttack" + s);
-                    getParam.val("0");
-                    getParam = $("#HiddenDefend" + s);
-                    getParam.val("0");
-                    getParam = $("#HiddenAgility" + s);
-                    getParam.val("0");
-                    getParam = $("#HiddenLuck" + s);
-                    getParam.val("0");
-                    del_ItemsAtt(s);
-                }
-            }
-            function call_SendMail() {
-                //start function
-                var selectedBind = $("#SelectBind option:selected").val();
-                var TxtContent = $("#TextArea1").val();
-                var TxtUserName = $("#TxtUserName").val();
-                var TxtTitle = $("#TxtTitle").val();
-                var getParam;
-                var MainParam = "";
-                for (var s = 1; s < 6; s++) {
-                    getParam = $("#HiddenItem" + s);
-                    MainParam += getParam.val() + ",";
-                    getParam = $("#HiddenCount" + s);
-                    MainParam += getParam.val() + ",";
-                    getParam = $("#HiddenValid" + s);
-                    MainParam += getParam.val() + ",";
-                    getParam = $("#HiddenStreng" + s);
-                    MainParam += getParam.val() + ",";
-                    getParam = $("#HiddenAttack" + s);
-                    MainParam += getParam.val() + ",";
-                    getParam = $("#HiddenDefend" + s);
-                    MainParam += getParam.val() + ",";
-                    getParam = $("#HiddenAgility" + s);
-                    MainParam += getParam.val() + ",";
-                    getParam = $("#HiddenLuck" + s);
-                    MainParam += getParam.val() + ",";
-                    MainParam += selectedBind + "|";
-                }
-                if ($("#HiddenItem1").val()=="" && $("#HiddenItem2").val()=="" && $("#HiddenItem3").val()=="" && $("#HiddenItem4").val()=="" && $("#HiddenItem5").val()=="") {
-                MainParam = "";
-                }
-                
-                tb_showMiniPanel();
-                var msgbox = $("#miniPanelContent");
-                //show loading....
-                if (TxtUserName == "") {
-                    msgbox.html('Bạn chưa nhập Tài khoản nhận!');
-                }
-                else {
-                    msgbox.html('<img src="../Images/uber-loading.gif"/>');
-
-                    //request data
-                    var $j = jQuery;
-                    $j.ajax({
-                        type: "POST",
-                        url: "mainRequest.ashx/SendMailByAdmin",
-                        data: "{title:'" + TxtTitle + "', content:'" + TxtContent + "', UserName:'" + TxtUserName + "', param:'" + MainParam + "'}",
-                        contentType: "application/json; charset=utf-8",
-                        dataType: "json",
-                        success: function (message) {
-                            clearForm();
-                            rememberReceiver(TxtUserName);
-                            //show data
-                            msgbox.html(message.d);
-
-                        },
-                        error: function (errormessage) {
-                            //show error
-                            msgbox.html(errormessage.responseText);
-                        }
-
-                    });
-                } //end function
-            }
-            
-
-            function call_sendMoney() {
-                //start function
-                tb_showMiniPanel();
-                var msgbox = $("#miniPanelContent");
-                var UserName = String($("#TxtUserMoney").val());
-                var Gold = parseInt($("#TxtGold").val());
-                var Money = parseInt($("#TxtMoney").val());
-                var GiftToken = parseInt($("#TxtGiftToken").val());
-                //show loading....
+            if (errors == 0 && msgbox) {
                 msgbox.html('<img src="../Images/uber-loading.gif"/>');
-                //request data
-                if (UserName == "") {
-                    msgbox.html("Bạn chưa nhập tài khoản");
-
-                }
-
-                else if (Gold == "") {
-                    msgbox.html("Bạn chưa nhập Vàng");
-
-                }
-                else if (Money == "") {
-                    msgbox.html("Bạn chưa nhập Xu");
-
-                }
-                else if (GiftToken == "") {
-                    msgbox.html("Bạn chưa nhập Lễ kim");
-
-                }
-                else {
-                    //msgbox.html(UserName + Gold + Money + GiftToken)
-
-                    var $j = jQuery;
-                    $j.ajax({
-                        type: "POST",
-                        url: "mainRequest.ashx/SendMoney",
-                        data: "{UserName:'" + UserName + "', Gold:" + Gold + ", Money:" + Money + ", GiftToken:" + GiftToken + "}",
-                        contentType: "application/json; charset=utf-8",
-                        dataType: "json",
-                        success: function (message) {
-                            //show data
-                            rememberReceiver(UserName);
-                            $("#TxtGold").val("");
-                            $("#TxtMoney").val("");
-                            $("#TxtGiftToken").val("");
-
-                            msgbox.html(message.d);
-                        },
-                        error: function (errormessage) {
-                            //show errorerrormessage.responseText
-                            msgbox.html("Xu, Vàng, Lễ kim phải là số từ 0-9");
-                        }
-
-                    });
-                    //end function  
-                }
+                jQuery.ajax({
+                    type: "POST",
+                    url: "mainRequest.ashx/AddItemsMail",
+                    data: "{GoodIDs:" + GoodIDs + ",Keys:'default',isPopup:1}",
+                    contentType: "application/json; charset=utf-8",
+                    dataType: "json",
+                    success: function (message) {
+                        msgbox.html(message.d);
+                        setSlotOptions(msgbox.attr("id").replace("td_item", ""), message.d);
+                    },
+                    error: function (errormessage) {
+                        msgbox.html(errormessage.responseText);
+                    }
+                });
             }
-            function show_Sendmail() {
-                $("#divSendMail").css({ display: "block" });
-                $("#divSendMoney").css({ display: "none" });
-                $("#divMailBox").css({ display: "none" });
+        }
 
+        function clearForm() {
+            var currentUser = $("#TxtUserName").val();
+            $('#mainForm').resetForm();
+            $("#TextArea1").val("");
+            $("#TxtTitle").val("");
+            $("#TxtUserName").val(currentUser);
+            for (var s = 1; s < 6; s++) {
+                $("#HiddenCount" + s).val("1");
+                $("#HiddenValid" + s).val("0");
+                $("#HiddenStreng" + s).val("0");
+                $("#HiddenAttack" + s).val("0");
+                $("#HiddenDefend" + s).val("0");
+                $("#HiddenAgility" + s).val("0");
+                $("#HiddenLuck" + s).val("0");
+                del_ItemsAtt(s);
             }
-            function show_SendMoney() {
-                $("#divSendMail").css({ display: "none" });
-                $("#divSendMoney").css({ display: "block" });
-                $("#divMailBox").css({ display: "none" });
-                $("#TxtUserMoney").focus();
+        }
+
+        function call_SendMail() {
+            var selectedBind = $("#SelectBind option:selected").val();
+            var TxtContent = $("#TextArea1").val();
+            var TxtUserName = $.trim($("#TxtUserName").val());
+            var TxtTitle = $("#TxtTitle").val();
+            var MainParam = "";
+            for (var s = 1; s < 6; s++) {
+                MainParam += $("#HiddenItem" + s).val() + ",";
+                MainParam += $("#HiddenCount" + s).val() + ",";
+                MainParam += $("#HiddenValid" + s).val() + ",";
+                MainParam += $("#HiddenStreng" + s).val() + ",";
+                MainParam += $("#HiddenAttack" + s).val() + ",";
+                MainParam += $("#HiddenDefend" + s).val() + ",";
+                MainParam += $("#HiddenAgility" + s).val() + ",";
+                MainParam += $("#HiddenLuck" + s).val() + ",";
+                MainParam += selectedBind + "|";
             }
-            function show_MailBox() {
-                $("#divSendMail").css({ display: "none" });
-                $("#divSendMoney").css({ display: "none" });
-                $("#divMailBox").css({ display: "block" });
+            if ($("#HiddenItem1").val() == "" && $("#HiddenItem2").val() == "" && $("#HiddenItem3").val() == "" && $("#HiddenItem4").val() == "" && $("#HiddenItem5").val() == "") {
+                MainParam = "";
             }
-            function show_MailBox() {
-                $("#divSendMail").css({ display: "none" });
-                $("#divSendMoney").css({ display: "none" });
-                $("#divMailBox").css({ display: "block" });
+
+            tb_showMiniPanel();
+            var msgbox = $("#miniPanelContent");
+            if (TxtUserName == "") {
+                msgbox.html('Bạn chưa nhập Tài khoản nhận!');
+                return;
             }
-            // A newly attached item gets the default options the server put in its image's alt text
-            // ("ID,ItemsInfo.valid.strengthen.attack.defend.agility.luck,popupInfo"): permanent, and fully
-            // composed when the item can be composed. Items without options get permanent and nothing else.
-            function setSlotOptions(slot, html) {
-                var m = /ItemsInfo\.(\d+)\.(\d+)\.(\d+)\.(\d+)\.(\d+)\.(\d+)/.exec(html) || [null, 0, 0, 0, 0, 0, 0];
-                var fields = ["Valid", "Streng", "Attack", "Defend", "Agility", "Luck"];
-                for (var i = 0; i < fields.length; i++) {
-                    $("#Hidden" + fields[i] + slot).val(m[i + 1]);
+            msgbox.html('<img src="../Images/uber-loading.gif"/>');
+            jQuery.ajax({
+                type: "POST",
+                url: "mainRequest.ashx/SendMailByAdmin",
+                data: JSON.stringify({ title: TxtTitle, content: TxtContent, UserName: TxtUserName, param: MainParam }),
+                contentType: "application/json; charset=utf-8",
+                dataType: "json",
+                success: function (message) {
+                    clearForm();
+                    rememberReceiver(TxtUserName);
+                    msgbox.html(message.d);
+                },
+                error: function (errormessage) {
+                    msgbox.html(errormessage.responseText);
                 }
+            });
+        }
+
+        function fillMoneyPreset(amount) {
+            $("#TxtMoney").val(amount);
+            $("#TxtGold").val(amount);
+            $("#TxtGiftToken").val(amount);
+        }
+
+        function call_sendMoney() {
+            tb_showMiniPanel();
+            var msgbox = $("#miniPanelContent");
+            var UserName = $.trim(String($("#TxtUserMoney").val()));
+            var rawGold = $.trim($("#TxtGold").val());
+            var rawMoney = $.trim($("#TxtMoney").val());
+            var rawGift = $.trim($("#TxtGiftToken").val());
+            var Gold = rawGold === "" ? 0 : parseInt(rawGold, 10);
+            var Money = rawMoney === "" ? 0 : parseInt(rawMoney, 10);
+            var GiftToken = rawGift === "" ? 0 : parseInt(rawGift, 10);
+
+            if (UserName == "") {
+                msgbox.html("Bạn chưa nhập tài khoản nhận!");
+                return;
             }
-            // The options form opens with the slot's current options selected.
-            function showSlotOptions(slot) {
-                $("#SelectValid").val($("#HiddenValid" + slot).val());
-                $("#SelectStr").val($("#HiddenStreng" + slot).val());
-                var comp = [$("#HiddenAttack" + slot).val(), $("#HiddenDefend" + slot).val(), $("#HiddenAgility" + slot).val(), $("#HiddenLuck" + slot).val()];
-                var same = comp[0] == comp[1] && comp[0] == comp[2] && comp[0] == comp[3];
-                if (same && $("#SelectComp option[value='" + comp[0] + "']").length) {
-                    $("#SelectComp").val(comp[0]);
-                } else {
-                    $("#SelectComp").val("orther");
-                    $("#Txt_att").val(comp[0]); $("#Txt_def").val(comp[1]); $("#Txt_agi").val(comp[2]); $("#Txt_luc").val(comp[3]);
+            if (isNaN(Gold) || isNaN(Money) || isNaN(GiftToken)) {
+                msgbox.html("Xu, Vàng, Lễ kim phải là số nguyên hợp lệ!");
+                return;
+            }
+            if (Gold === 0 && Money === 0 && GiftToken === 0) {
+                msgbox.html("Hãy nhập ít nhất một loại tiền lớn hơn 0!");
+                return;
+            }
+            msgbox.html('<img src="../Images/uber-loading.gif"/>');
+            jQuery.ajax({
+                type: "POST",
+                url: "mainRequest.ashx/SendMoney",
+                data: JSON.stringify({ UserName: UserName, Gold: Gold, Money: Money, GiftToken: GiftToken }),
+                contentType: "application/json; charset=utf-8",
+                dataType: "json",
+                success: function (message) {
+                    rememberReceiver(UserName);
+                    $("#TxtGold").val("");
+                    $("#TxtMoney").val("");
+                    $("#TxtGiftToken").val("");
+                    msgbox.html(message.d);
+                },
+                error: function () {
+                    msgbox.html("Xu, Vàng, Lễ kim phải là số từ 0-9 (tối đa 2,147,483,647)");
                 }
-                if (typeof call_option == "function") { call_option(); }
+            });
+        }
+
+        function show_Sendmail() {
+            $("#divSendMail").show();
+            $("#divSendMoney").hide();
+            $("#tabBtnItems").addClass("active");
+            $("#tabBtnMoney").removeClass("active");
+        }
+
+        function show_SendMoney() {
+            $("#divSendMail").hide();
+            $("#divSendMoney").show();
+            $("#tabBtnMoney").addClass("active");
+            $("#tabBtnItems").removeClass("active");
+            $("#TxtUserMoney").focus();
+        }
+
+        function setSlotOptions(slot, html) {
+            var m = /ItemsInfo\.(\d+)\.(\d+)\.(\d+)\.(\d+)\.(\d+)\.(\d+)/.exec(html) || [null, 0, 0, 0, 0, 0, 0];
+            var fields = ["Valid", "Streng", "Attack", "Defend", "Agility", "Luck"];
+            for (var i = 0; i < fields.length; i++) {
+                $("#Hidden" + fields[i] + slot).val(m[i + 1]);
             }
-            // The last receiver (item mail or money) is kept in this browser and filled into both forms.
-            function rememberReceiver(name) {
-                try { localStorage.setItem("GameAdmin.receiver", name); } catch (e) { }
+        }
+
+        function showSlotOptions(slot) {
+            $("#SelectValid").val($("#HiddenValid" + slot).val());
+            $("#SelectStr").val($("#HiddenStreng" + slot).val());
+            var comp = [$("#HiddenAttack" + slot).val(), $("#HiddenDefend" + slot).val(), $("#HiddenAgility" + slot).val(), $("#HiddenLuck" + slot).val()];
+            var same = comp[0] == comp[1] && comp[0] == comp[2] && comp[0] == comp[3];
+            if (same && $("#SelectComp option[value='" + comp[0] + "']").length) {
+                $("#SelectComp").val(comp[0]);
+            } else {
+                $("#SelectComp").val("orther");
+                $("#Txt_att").val(comp[0]); $("#Txt_def").val(comp[1]); $("#Txt_agi").val(comp[2]); $("#Txt_luc").val(comp[3]);
+            }
+            if (typeof call_option == "function") { call_option(); }
+        }
+
+        function rememberReceiver(name) {
+            try { localStorage.setItem("GameAdmin.receiver", name); } catch (e) { }
+            $("#TxtUserName").val(name);
+            $("#TxtUserMoney").val(name);
+        }
+
+        $(function () {
+            var name = null;
+            try { name = localStorage.getItem("GameAdmin.receiver"); } catch (e) { }
+            if (name) {
                 $("#TxtUserName").val(name);
                 $("#TxtUserMoney").val(name);
             }
-            $(function () {
-                var name = null;
-                try { name = localStorage.getItem("GameAdmin.receiver"); } catch (e) { }
-                if (name) {
-                    $("#TxtUserName").val(name);
-                    $("#TxtUserMoney").val(name);
-                }
+            // Highlight selected category in sidebar
+            $("#NavigationMenu2 a").live("click", function () {
+                $("#NavigationMenu2 a").removeClass("cat-active");
+                $(this).addClass("cat-active");
             });
-            
-        </script>
+            $("#NavigationMenu2 a").first().addClass("cat-active");
+            $("#inputTemplateID").keypress(function (e) {
+                if (e.keyCode == 13) { validate(); return false; }
+            });
+        });
+    </script>
 </asp:Content>
+
 <asp:Content ID="Content2" ContentPlaceHolderID="MainContent" runat="server">
-    <div id="custom_ItemsContent" class="style1479" >
+    <div id="custom_ItemsContent" style="display:none;"></div>
 
-</div>
-    <div class="style1445">
-    <table  style="width:100%;">
-        <tr>
-            <td class="style1485" 
-            onclick="show_Sendmail();"
-            onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-            onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-             Gửi Items
-                </td>
-                <td class="style1451" 
-            onclick="show_SendMoney();"
-            onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-            onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-             Gửi Xu
-                </td>           
-            <td class="style1448">
-                &nbsp;&nbsp;</td>
-        </tr>
-        <tr>
-            <td colspan="4">
-                <div id="divSendMail" class="style1476">
-                    <table style="border: medium #000080 solid; width: 100%;">
-                        <tr>
-                            <td class="style1454">
-                                <span class="style1465">Tài khoản nhận:&nbsp;</span>&nbsp;&nbsp;
-                                <input id="TxtUserName" class="style1457" type="text" /></td>
-                            <td rowspan="6">
-                            <table style="width: 537px;">
-                    <tr>
-                        <td style="width: 414px;">
-                                <div id="list_Items" class="style1469">
-                                
-                                </div>
-                                </td>
-                        <td valign="top">
+    <div class="send-shell">
+        <div class="subtab-bar">
+            <div class="subtabs">
+                <button type="button" id="tabBtnItems" class="subtab-btn active" onclick="show_Sendmail();">&#127873; Gửi Vật Phẩm (Items)</button>
+                <button type="button" id="tabBtnMoney" class="subtab-btn" onclick="show_SendMoney();">&#128176; Gửi Xu / Vàng / Lễ kim</button>
+            </div>
+            <div class="quick-search">
+                <input name="inputTemplateID" id="inputTemplateID" type="text" placeholder="Tra cứu ID vật phẩm..." />
+                <button type="button" class="btn-search" onclick="validate();">Tìm ID</button>
+            </div>
+        </div>
+
+        <!-- TAB 1: Gửi Vật Phẩm -->
+        <div id="divSendMail">
+            <div class="mail-grid">
+                <!-- Left Column: Mail Form + 5 Attachment Slots -->
+                <div class="panel-card">
+                    <div class="card-head">
+                        <span class="card-title">&#9993; Thông tin thư gửi</span>
+                        <span class="card-badge">Tối đa 5 vật phẩm / thư</span>
+                    </div>
+
+                    <div class="form-split">
+                        <div class="form-row">
+                            <label for="TxtUserName">Tài khoản / Tên nhân vật / ID</label>
+                            <input id="TxtUserName" type="text" placeholder="vd. test123" />
+                        </div>
+                        <div class="form-row">
+                            <label for="SelectBind">Trạng thái khóa</label>
+                            <select id="SelectBind" name="D1">
+                                <option value="true">Khóa</option>
+                                <option value="false">Không khóa</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <label for="TxtTitle">Tiêu đề thư</label>
+                        <input id="TxtTitle" type="text" placeholder="vd. Quà tặng từ GM" />
+                    </div>
+
+                    <div class="form-row">
+                        <label for="TextArea1">Nội dung <span style="color:#64748b;font-weight:400;">(có thể bỏ trống)</span></label>
+                        <textarea id="TextArea1" name="S1" placeholder="Lời nhắn kèm theo thư..."></textarea>
+                    </div>
+
+                    <div class="tip-banner">
+                        &#10024; Vật phẩm mặc định là <strong>vĩnh cửu</strong> &amp; hợp thành tối đa. Bấm <strong>Tùy chọn</strong> ở từng ô để chỉnh cường hóa, chỉ số, thời hạn.
+                    </div>
+
+                    <div class="slots-grid">
+                        <div class="slot-card">
+                            <div id="td_item1" class="slot-preview"><span class="slot-empty">Trống #1</span></div>
+                            <div class="slot-actions">
+                                <button type="button" class="slot-btn opt" onclick="custom_Items(1, 'customItems');">Tùy chọn</button>
+                                <button type="button" class="slot-btn del" onclick="del_ItemsAtt(1);">Xóa</button>
+                            </div>
+                        </div>
+                        <div class="slot-card">
+                            <div id="td_item2" class="slot-preview"><span class="slot-empty">Trống #2</span></div>
+                            <div class="slot-actions">
+                                <button type="button" class="slot-btn opt" onclick="custom_Items(2, 'customItems');">Tùy chọn</button>
+                                <button type="button" class="slot-btn del" onclick="del_ItemsAtt(2);">Xóa</button>
+                            </div>
+                        </div>
+                        <div class="slot-card">
+                            <div id="td_item3" class="slot-preview"><span class="slot-empty">Trống #3</span></div>
+                            <div class="slot-actions">
+                                <button type="button" class="slot-btn opt" onclick="custom_Items(3, 'customItems');">Tùy chọn</button>
+                                <button type="button" class="slot-btn del" onclick="del_ItemsAtt(3);">Xóa</button>
+                            </div>
+                        </div>
+                        <div class="slot-card">
+                            <div id="td_item4" class="slot-preview"><span class="slot-empty">Trống #4</span></div>
+                            <div class="slot-actions">
+                                <button type="button" class="slot-btn opt" onclick="custom_Items(4, 'customItems');">Tùy chọn</button>
+                                <button type="button" class="slot-btn del" onclick="del_ItemsAtt(4);">Xóa</button>
+                            </div>
+                        </div>
+                        <div class="slot-card">
+                            <div id="td_item5" class="slot-preview"><span class="slot-empty">Trống #5</span></div>
+                            <div class="slot-actions">
+                                <button type="button" class="slot-btn opt" onclick="custom_Items(5, 'customItems');">Tùy chọn</button>
+                                <button type="button" class="slot-btn del" onclick="del_ItemsAtt(5);">Xóa</button>
+                            </div>
+                        </div>
+                        <div class="slot-send-box">
+                            <input onclick="call_SendMail();" id="Button1" type="button" value="Gửi Mail" class="btn-send-mail" />
+                            <button type="button" class="btn-clear-form" onclick="clearForm();">Làm mới ô</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Item Catalog + Categories -->
+                <div class="panel-card">
+                    <div class="card-head">
+                        <span class="card-title">&#127918; Kho Vật Phẩm</span>
+                        <span class="card-badge">Click ảnh để thêm nhanh vào ô đính kèm</span>
+                    </div>
+                    <div class="catalog-body">
+                        <div>
+                            <div id="list_Items"></div>
+                            <div id="show_smartpaginator"></div>
+                        </div>
+                        <div class="cat-sidebar">
                             <asp:Label ID="ShowLoadMenu" runat="server" Text="" />
-                            </td>
-                            </tr>
-                </table>
-                                <div id="show_smartpaginator" class="style1478" ></div>
-
-                            </td>
-                        </tr>
-                        <tr>
-                            <td class="style1481">
-                                Tiêu đề:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-                                <input id="TxtTitle" class="style1482" type="text" /></td>
-                        </tr>
-                        <tr>
-                            <td class="style1454">
-                                <span class="style1465">Nội dung:&nbsp;&nbsp; --------------------------</span><span 
-                                    class="style1486">Bạn có thể bỏ qua phần nội dung-</span><span class="style1465">------------------------</span></td>
-                        </tr>
-                        <tr>
-                            <td class="style1454">
-                                <textarea cols="" id="TextArea1" class="style1458" name="S1"></textarea></td>
-                        </tr>
-                        <tr>
-                            <td class="style1455">
-                                Item đính kèm:<strong> </strong>
-                                <select id="SelectBind" class="style1483" name="D1">
-                                    <option value="true">Khoá</option>
-                                    <option value="false">Không Khoá</option>
-                                </select>&nbsp;&nbsp;&nbsp; <span class="style1486">
-                                <br />
-                                </span> <span class="auto-style1">Click&nbsp; &quot;</span><span 
-                                    class="auto-style2">Tuỳ chọn</span><span class="auto-style1">&quot; để cường hoá, hợp 
-                                thành, gia hạn .</span><span class="style1486"><br />
-                                </span><span class="auto-style1">Cảnh báo tất cả các vật phẩm&nbsp; mặc định là <strong>vĩnh cửu</strong>.</span></td></tr>
-                        <tr>
-                            <td class="style1454">
-                                <table cellpadding="0" cellspacing="0" class="style1462">
-                                    <tr>
-                                        <td class="style1463">
-                                            <table class="style1466">
-                                                <tr>
-                                                    <td id="td_item1" class="style1484" rowspan="2">
-                                                        Item 1</td>
-                                                    <td class="style1468"
-                                                    onclick="del_ItemsAtt(1);"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Xóa</td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="style1468"
-                                                    onclick="custom_Items(1, 'customItems');"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Tùy chọn</td>
-                                                </tr>
-                                                </table>
-                                        </td>
-                                        <td class="style1463">
-                                            <table class="style1466">
-                                                <tr>
-                                                    <td id="td_item2" class="style1484" rowspan="2">
-                                                        Item 2</td>
-                                                    <td class="style1468"
-                                                    onclick="del_ItemsAtt(2);"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Xóa</td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="style1468"
-                                                    onclick="custom_Items(2, 'customItems');"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Tùy chọn</td>
-                                                </tr>
-                                                </table>
-                                        </td>
-                                        <td class="style1464">
-                                            <table class="style1466">
-                                                <tr>
-                                                    <td id="td_item3" class="style1484" rowspan="2">
-                                                        Item 3</td>
-                                                    <td class="style1468"
-                                                    onclick="del_ItemsAtt(3);"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Xóa</td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="style1468"
-                                                    onclick="custom_Items(3, 'customItems');"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Tùy chọn</td>
-                                                </tr>
-                                                </table>
-                                        </td>
-                                    </tr>
-                                    <tr>
-                                        <td class="style1463">
-                                            <table class="style1466">
-                                                <tr>
-                                                    <td id="td_item4" class="style1484" rowspan="2">
-                                                        Item 4</td>
-                                                    <td class="style1468"
-                                                    onclick="del_ItemsAtt(4);"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Xóa</td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="style1468"
-                                                    onclick="custom_Items(4, 'customItems');"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Tùy chọn</td>
-                                                </tr>
-                                                </table>
-                                        </td>
-                                        <td class="style1463">
-                                            <table class="style1466">
-                                                <tr>
-                                                    <td id="td_item5" class="style1484" rowspan="2">
-                                                        Item 5</td>
-                                                    <td class="style1468"
-                                                    onclick="del_ItemsAtt(5);"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Xóa</td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="style1468"
-                                                    onclick="custom_Items(5, 'customItems');"
-                                                    onmouseout="$(this).css({ background: '#15222E', color: '#B0D551'});" 
-                                                    onmouseover="$(this).css({ background: '#2C2c2B', color: '#FFFFFF'});">
-                                                        Tùy chọn</td>
-                                                </tr>
-                                                </table>
-                                        </td>
-                                        <td class="style1470">
-                                            <input onclick="call_SendMail();" id="Button1" type="button" value="Gửi Mail" class="style1480" /></td>
-                                    </tr>
-                                    </table>
-                            </td>
-                        </tr>
-                    </table>
+                        </div>
+                    </div>
                 </div>
-                <div id="divSendMoney" class="style1450">
-                    <table class="style1471">
-                        <tr>
-                            <td class="style1475">
-                                <span class="style1465">Tài khoản nhận:</span></td>
-                            <td class="style1474">
-                            <input id="TxtUserMoney" class="style1457" type="text" /></td>
-                        </tr>
-                        <tr>
-                            <td class="style1475">
-                            <span class="style1465">Xu (Money):</span></td>
-                            <td class="style1474">
-                            <input id="TxtMoney" value="" class="style1457" type="text" /></td>
-                        </tr>
-                        <tr>
-                            <td class="style1475">
-                            <span class="style1465">Vàng (Gold):</span></td>
-                            <td class="style1474">
-                            <input id="TxtGold" value="" class="style1457" type="text" /></td>
-                        </tr>
-                        <tr>
-                            <td class="style1475">
-                            <span class="style1465">Lễ Kim (GifToken):</span></td>
-                            <td class="style1474">
-                            <input id="TxtGiftToken" value="" class="style1457" type="text" /></td>
-                        </tr>
-                        <tr>
-                            <td class="style1473" colspan="2">
-                                <strong>
-                                <input id="TxtSend" onclick="call_sendMoney();" class="style1477" value="Send" type="button" /></strong></td>
-                        </tr>
-                    </table>
-                                   
-                </div>
-               
-                            
-            </td>
-        </tr>
-    </table>
-</div>   
+            </div>
+        </div>
 
-<script type="text/javascript">
-    loading_ItemIcon(1, 1, true);
-          
+        <!-- TAB 2: Gửi Xu / Vàng / Lễ kim -->
+        <div id="divSendMoney" class="money-wrap">
+            <div class="panel-card">
+                <div class="card-head">
+                    <span class="card-title">&#128176; Chuyển Xu, Vàng &amp; Lễ kim</span>
+                    <span class="card-badge">Tối đa 999,999,999</span>
+                </div>
+
+                <div class="form-row">
+                    <label for="TxtUserMoney">Tài khoản / Tên nhân vật / ID</label>
+                    <input id="TxtUserMoney" type="text" placeholder="vd. test123" />
+                </div>
+
+                <div class="money-grid">
+                    <div class="form-row">
+                        <label for="TxtMoney">Xu (Money)</label>
+                        <input id="TxtMoney" value="" type="text" placeholder="0" />
+                    </div>
+                    <div class="form-row">
+                        <label for="TxtGold">Vàng (Gold)</label>
+                        <input id="TxtGold" value="" type="text" placeholder="0" />
+                    </div>
+                    <div class="form-row">
+                        <label for="TxtGiftToken">Lễ kim (GiftToken)</label>
+                        <input id="TxtGiftToken" value="" type="text" placeholder="0" />
+                    </div>
+                </div>
+
+                <div class="preset-row">
+                    <span class="preset-label">Điền nhanh cả 3:</span>
+                    <button type="button" class="preset-chip" onclick="fillMoneyPreset(100000)">+100K</button>
+                    <button type="button" class="preset-chip" onclick="fillMoneyPreset(1000000)">+1M</button>
+                    <button type="button" class="preset-chip" onclick="fillMoneyPreset(10000000)">+10M</button>
+                    <button type="button" class="preset-chip" onclick="fillMoneyPreset(999999999)">+999M</button>
+                </div>
+
+                <input id="TxtSend" onclick="call_sendMoney();" class="btn-send-money" value="Gửi Tiền Ngay" type="button" />
+            </div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        loading_ItemIcon(1, 1, true);
     </script>
 </asp:Content>

@@ -6,59 +6,17 @@
 <head runat="server">
     <title></title>
     <style type="text/css">
-        .style301
-        {
-            width: 98%;
-        }
-        .style302
-        {
-            width: 79px;
-            color: #FF9900;
-        }
-        .style303
-        {
-            width: 91px;
-            text-align: center;
-        }
-        .style305
-        {
-            text-align: left;
-            color: #000080;
-        }
-        .style306
-        {
-            min-height: 9px;
-            display:none;
-        }
-        .style307
-        {
-            width: 15px;
-        }
-        .style309
-        {
-            min-height:0px;
-            width: 60px;
-        }
-        .style310
-        {
-            min-height:0px;
-            font-weight: bold;
-            width: 90px;
-        }
-        .style311
-        {
-            text-align: left;
-            color: #000080;
-            height: 25px;
-        }
-        .style312
-        {
-            height: 26px;
-        }
-        .style313
-        {
-            width: 200px;
-        }
+        .style301 { width: 100%; border-collapse: separate; border-spacing: 6px 8px; }
+        .style302 { width: 95px; color: #fde68a; font-weight: 600; font-size: 13px; }
+        .style303 { width: 120px; text-align: center; }
+        .style305 { text-align: left; color: #e2e8f0; font-weight: 600; }
+        .style306 { min-height: 9px; display: none; margin-top: 6px; padding-top: 8px; border-top: 1px solid rgba(148,163,184,0.2); }
+        .style307 { width: 15px; }
+        .style309 { min-height: 0px; width: 70px; text-align: center; }
+        .style310 { min-height: 0px; font-weight: 700; width: 105px; color: #fde68a; font-size: 13px; }
+        .style311 { text-align: left; color: #e2e8f0; height: 28px; }
+        .style312 { height: 28px; }
+        .style313 { width: 260px; }
     </style>
     <script language="javascript" type="text/javascript">
         function call_option() {

@@ -1,298 +1,763 @@
 ﻿<!DOCTYPE html>
-<html lang="en" class="no-js">
-    <head>
-        <meta charset="UTF-8" />        
-        <title>Login and Registration</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0"> 
-        <meta name="description" content="Login and Registration Form with HTML5 and CSS3" />
-        <meta name="keywords" content="html5, css3, form, switch, animation, :target, pseudo-class" />
-        <meta name="author" content="Codrops" />
-        <link rel="shortcut icon" href="../favicon.ico"> 
-        <link rel="stylesheet" type="text/css" href="css/demo.css" />
-        <link rel="stylesheet" type="text/css" href="css/style3.css" />
-		<link rel="stylesheet" type="text/css" href="css/animate-custom.css" />
-        <link href="css/base/jquery.ui.all.css" rel="stylesheet" type="text/css" />
-        <style>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8" />
+    <title>Gunny 4.1 — Đăng nhập &amp; Đăng ký</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="shortcut icon" href="favicon.ico" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script type="text/javascript" src="script/jquery-1.7.2.min.js"></script>
+    <script type="text/javascript" src="script/webtoolkit.md5.js"></script>
+    <style>
+        :root {
+            --gold: #fbbf24;
+            --gold-bright: #fde68a;
+            --amber: #f59e0b;
+            --orange: #ea580c;
+            --cyan: #38bdf8;
+            --emerald: #34d399;
+            --danger: #fb7185;
+            --text: #f8fafc;
+            --muted: #cbd5e1;
+            --glass: rgba(15, 23, 42, 0.72);
+            --glass-border: rgba(251, 191, 36, 0.28);
+        }
 
-#DynamicContent
-{    
-    z-index: 2000011;
-	background-color:#ffd800;
-	min-height:50px;
-	width:366px;
-	display:none;
-}
-#TB_overlayBG 
-{
-	display:none;
-    position: fixed;
-	z-index:2001;
-	top: 0px;
-	left: 0px;
-	height:100%;
-	width:100%;
-	background-color:#000;
-	filter:alpha(opacity=75);
-	-moz-opacity: 0.75;
-	opacity: 0.75;
-	
-}
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
 
-#loading {
-				text-align: center;
-				font-size: 14px;
-				color:green;
-				padding-top: 19px;
-}
+        html, body {
+            min-height: 100%;
+            font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            color: var(--text);
+            background: #070b14;
+            overflow-x: hidden;
+        }
 
-#ErrorContent
-{    
-    z-index: 2000011;
-	background-color:#ffd800;
-	min-height:50px;
-	width:366px;
-	display:none;
-}
+        /* Full-bleed Gunny backdrop with atmospheric grading */
+        .bg-stage {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            background:
+                radial-gradient(circle at 20% 20%, rgba(251, 191, 36, 0.22), transparent 45%),
+                radial-gradient(circle at 82% 24%, rgba(56, 189, 248, 0.18), transparent 42%),
+                radial-gradient(circle at 50% 90%, rgba(234, 88, 12, 0.24), transparent 50%),
+                linear-gradient(160deg, rgba(7, 11, 24, 0.72) 0%, rgba(15, 23, 42, 0.62) 48%, rgba(7, 11, 24, 0.88) 100%),
+                url('images/bg.jpg') center center / cover no-repeat;
+            transform: scale(1.03);
+            filter: saturate(1.15);
+        }
 
-#content {
-				text-align: center;
-				font-size: 14px;
-				color:green;
-				padding-top: 19px;
-}
+        /* Animated glowing bokeh sparkles */
+        .sparkles {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            overflow: hidden;
+        }
 
-            .auto-style1
-            {
-                width: 130px;
+        .sparkle {
+            position: absolute;
+            border-radius: 50%;
+            background: radial-gradient(circle, #fffbeb 0%, #fbbf24 45%, transparent 75%);
+            opacity: 0;
+            animation: floatUp linear infinite;
+            filter: blur(0.4px);
+        }
+
+        @keyframes floatUp {
+            0% {
+                transform: translateY(105vh) scale(0.4);
+                opacity: 0;
+            }
+            15% {
+                opacity: 0.85;
+            }
+            80% {
+                opacity: 0.55;
+            }
+            100% {
+                transform: translateY(-10vh) scale(1.1);
+                opacity: 0;
+            }
+        }
+
+        @keyframes floatLogo {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-7px); }
+        }
+
+        @keyframes cardIn {
+            from { opacity: 0; transform: translateY(18px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        @keyframes panelFade {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .page-wrap {
+            position: relative;
+            z-index: 2;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 28px 16px 36px;
+        }
+
+        .brand {
+            text-align: center;
+            margin-bottom: 18px;
+            animation: cardIn 0.55s ease-out both;
+        }
+
+        .brand-logo {
+            max-width: 245px;
+            width: 65vw;
+            height: auto;
+            display: block;
+            margin: 0 auto 8px;
+            filter: drop-shadow(0 10px 26px rgba(251, 191, 36, 0.42));
+            animation: floatLogo 4.2s ease-in-out infinite;
+        }
+
+        .brand-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 14px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid rgba(251, 191, 36, 0.4);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            color: var(--gold-bright);
+            text-transform: uppercase;
+        }
+
+        .brand-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--emerald);
+            box-shadow: 0 0 10px var(--emerald);
+        }
+
+        /* Main Glass Card */
+        .auth-card {
+            position: relative;
+            width: 100%;
+            max-width: 430px;
+            border-radius: 24px;
+            background: var(--glass);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            border: 1px solid var(--glass-border);
+            box-shadow:
+                0 24px 70px rgba(0, 0, 0, 0.62),
+                0 0 45px rgba(251, 191, 36, 0.12),
+                inset 0 1px 0 rgba(255, 255, 255, 0.14);
+            padding: 28px 28px 26px;
+            animation: cardIn 0.65s ease-out both;
+        }
+
+        .auth-card::before {
+            content: "";
+            position: absolute;
+            inset: -1px;
+            border-radius: 24px;
+            padding: 1px;
+            background: linear-gradient(135deg, rgba(253, 230, 138, 0.55), rgba(56, 189, 248, 0.25), rgba(245, 158, 11, 0.5));
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            pointer-events: none;
+        }
+
+        /* Tabs */
+        .tab-bar {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            background: rgba(2, 6, 23, 0.55);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: 14px;
+            padding: 5px;
+            margin-bottom: 22px;
+        }
+
+        .tab-btn {
+            border: none;
+            background: transparent;
+            color: var(--muted);
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 700;
+            padding: 10px 12px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .tab-btn:hover {
+            color: #fff;
+        }
+
+        .tab-btn.active {
+            color: #1e1200;
+            background: linear-gradient(135deg, #fde68a 0%, #fbbf24 52%, #f59e0b 100%);
+            box-shadow: 0 6px 18px rgba(245, 158, 11, 0.42);
+        }
+
+        /* Alert Toast inside card */
+        .alert-box {
+            display: none;
+            align-items: center;
+            gap: 10px;
+            padding: 11px 14px;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            font-size: 13.5px;
+            font-weight: 500;
+            line-height: 1.4;
+            animation: panelFade 0.22s ease-out;
+        }
+
+        .alert-box.show {
+            display: flex;
+        }
+
+        .alert-box.error {
+            background: rgba(244, 63, 94, 0.16);
+            border: 1px solid rgba(251, 113, 133, 0.45);
+            color: #fecdd3;
+        }
+
+        .alert-box.success {
+            background: rgba(16, 185, 129, 0.16);
+            border: 1px solid rgba(52, 211, 153, 0.45);
+            color: #a7f3d0;
+        }
+
+        .panel {
+            display: none;
+            animation: panelFade 0.28s ease-out;
+        }
+
+        .panel.active {
+            display: block;
+        }
+
+        .panel-title {
+            font-size: 20px;
+            font-weight: 800;
+            margin-bottom: 4px;
+            background: linear-gradient(90deg, #ffffff 0%, #fde68a 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .panel-sub {
+            font-size: 13px;
+            color: var(--muted);
+            margin-bottom: 18px;
+        }
+
+        .field {
+            margin-bottom: 15px;
+        }
+
+        .field label {
+            display: block;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #e2e8f0;
+            margin-bottom: 7px;
+            letter-spacing: 0.01em;
+        }
+
+        .input-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .input-icon {
+            position: absolute;
+            left: 14px;
+            width: 18px;
+            height: 18px;
+            color: #94a3b8;
+            pointer-events: none;
+            transition: color 0.2s;
+        }
+
+        .input-wrap input {
+            width: 100%;
+            height: 46px;
+            padding: 0 44px 0 42px;
+            border-radius: 12px;
+            border: 1px solid rgba(148, 163, 184, 0.26);
+            background: rgba(2, 6, 23, 0.56);
+            color: #fff;
+            font-family: inherit;
+            font-size: 14.5px;
+            outline: none;
+            transition: all 0.22s ease;
+        }
+
+        .input-wrap input::placeholder {
+            color: #64748b;
+        }
+
+        .input-wrap input:focus {
+            border-color: var(--gold);
+            background: rgba(2, 6, 23, 0.78);
+            box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.18), 0 0 20px rgba(251, 191, 36, 0.12);
+        }
+
+        .input-wrap input:focus + .input-icon,
+        .input-wrap:focus-within .input-icon {
+            color: var(--gold);
+        }
+
+        .eye-btn {
+            position: absolute;
+            right: 10px;
+            width: 32px;
+            height: 32px;
+            border: none;
+            border-radius: 8px;
+            background: transparent;
+            color: #94a3b8;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+
+        .eye-btn:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .btn-primary {
+            width: 100%;
+            height: 48px;
+            margin-top: 8px;
+            border: none;
+            border-radius: 13px;
+            font-family: inherit;
+            font-size: 15px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            color: #1c1000;
+            cursor: pointer;
+            background: linear-gradient(135deg, #fef08a 0%, #fbbf24 45%, #f97316 100%);
+            box-shadow: 0 10px 26px rgba(245, 158, 11, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+            transition: transform 0.18s ease, box-shadow 0.2s ease, filter 0.2s ease;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            filter: brightness(1.06);
+            box-shadow: 0 14px 32px rgba(249, 115, 22, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+        }
+
+        .btn-primary:active {
+            transform: translateY(0px);
+        }
+
+        .btn-register {
+            background: linear-gradient(135deg, #6ee7b7 0%, #10b981 48%, #0284c7 100%);
+            color: #031522;
+            box-shadow: 0 10px 26px rgba(16, 185, 129, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+        }
+
+        .btn-register:hover {
+            box-shadow: 0 14px 32px rgba(14, 165, 233, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+        }
+
+        .switch-hint {
+            margin-top: 18px;
+            padding-top: 16px;
+            border-top: 1px solid rgba(148, 163, 184, 0.15);
+            text-align: center;
+            font-size: 13px;
+            color: var(--muted);
+        }
+
+        .switch-hint a {
+            color: var(--gold-bright);
+            font-weight: 700;
+            text-decoration: none;
+            margin-left: 4px;
+            transition: color 0.2s;
+        }
+
+        .switch-hint a:hover {
+            color: #fff;
+            text-decoration: underline;
+        }
+
+        .perk-strip {
+            margin-top: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .perk-chip {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #e2e8f0;
+            padding: 5px 11px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.64);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            backdrop-filter: blur(8px);
+        }
+
+        /* Loading Overlay */
+        #TB_overlayBG {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 2001;
+            background: rgba(2, 6, 23, 0.72);
+            backdrop-filter: blur(6px);
+        }
+
+        #DynamicContent {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 2010;
+            min-width: 280px;
+            max-width: 90vw;
+            padding: 24px 28px;
+            border-radius: 18px;
+            background: rgba(15, 23, 42, 0.94);
+            border: 1px solid rgba(251, 191, 36, 0.45);
+            box-shadow: 0 20px 55px rgba(0, 0, 0, 0.65);
+            text-align: center;
+        }
+
+        .spinner {
+            width: 38px;
+            height: 38px;
+            margin: 0 auto 14px;
+            border-radius: 50%;
+            border: 3px solid rgba(251, 191, 36, 0.2);
+            border-top-color: var(--gold);
+            animation: spin 0.8s linear infinite;
+        }
+
+        #loading {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--gold-bright);
+        }
+
+        @media (max-width: 480px) {
+            .auth-card {
+                padding: 22px 18px 20px;
+                border-radius: 20px;
+            }
+        }
+    </style>
+    <script type="text/javascript">
+        function switchTab(tab) {
+            hideAlert();
+            var isReg = (tab === 'register');
+            $("#tabLogin").toggleClass("active", !isReg);
+            $("#tabRegister").toggleClass("active", isReg);
+            $("#login").toggleClass("active", !isReg);
+            $("#register").toggleClass("active", isReg);
+            setTimeout(function () {
+                if (isReg) { $("#usernamesignup").focus(); }
+                else { $("#username").focus(); }
+            }, 60);
+        }
+
+        function togglePassword(inputId, btn) {
+            var el = document.getElementById(inputId);
+            if (!el) return;
+            var showing = el.type === "text";
+            el.type = showing ? "password" : "text";
+            btn.setAttribute("aria-label", showing ? "Hiện mật khẩu" : "Ẩn mật khẩu");
+            btn.style.color = showing ? "#94a3b8" : "#fbbf24";
+        }
+
+        function showAlert(msg, kind) {
+            var box = $("#authAlert");
+            box.removeClass("error success").addClass((kind || "error") + " show");
+            $("#authAlertText").html(msg);
+        }
+
+        function hideAlert() {
+            $("#authAlert").removeClass("show");
+        }
+
+        function showObj(msg) {
+            $("#loading").html(msg || "Hệ thống đang kết nối máy chủ...");
+            $("#TB_overlayBG").stop(true, true).fadeIn(160);
+            $("#DynamicContent").stop(true, true).fadeIn(180);
+        }
+
+        function hideObj(immediate) {
+            if (immediate) {
+                $("#TB_overlayBG").stop(true, true).fadeOut(160);
+                $("#DynamicContent").stop(true, true).fadeOut(160);
+            } else {
+                $("#TB_overlayBG").delay(1200).fadeOut('fast');
+                $("#DynamicContent").delay(1200).fadeOut('fast');
+            }
+        }
+
+        function showError(content) {
+            hideObj(true);
+            showAlert(content, "error");
+        }
+
+        function getquerystring() {
+            var username = $("#username").val();
+            var password = MD5($("#password").val());
+            return 'username=' + escape(username) + '&password=' + escape(password);
+        }
+
+        function getquerydonereg() {
+            var username = $("#usernamesignup").val();
+            var password = MD5($("#passwordsignup").val());
+            return 'username=' + escape(username) + '&password=' + escape(password);
+        }
+
+        function xmlhttpPost(strURL, type) {
+            hideAlert();
+            showObj(type == 2 ? "Đăng ký thành công! Đang vào game..." : "Đang xác thực tài khoản...");
+            var dataStr = (type == 2) ? getquerydonereg() : getquerystring();
+            $.ajax({
+                type: 'GET',
+                url: strURL,
+                data: dataStr,
+                success: function (data_revert) {
+                    if (data_revert == "ok") {
+                        location.replace("loading.htm");
+                    } else {
+                        showError(data_revert || "Đăng nhập thất bại!");
+                    }
+                },
+                error: function () {
+                    showError("Không kết nối được máy chủ, vui lòng thử lại!");
+                }
+            });
+        }
+
+        function checklogin() {
+            if ($.trim($("#username").val()) == '') {
+                showError('Bạn chưa nhập Tài khoản!');
+                $("#username").focus();
+                return false;
+            }
+            if ($("#password").val() == '') {
+                showError('Bạn chưa nhập Mật khẩu!');
+                $("#password").focus();
+                return false;
+            }
+            xmlhttpPost("checkuser.ashx", 1);
+            return false;
+        }
+
+        function xmlhttpPostReg() {
+            hideAlert();
+            showObj("Đang khởi tạo tài khoản mới...");
+            $.ajax({
+                type: 'POST',
+                url: 'auth/register.ashx',
+                data: {
+                    username: $("#usernamesignup").val(),
+                    password: $("#passwordsignup").val()
+                },
+                success: function (data_revert) {
+                    if (data_revert == "ok") {
+                        xmlhttpPost("checkuser.ashx", 2);
+                    } else if (data_revert == "exit") {
+                        showError('Tài khoản đã được sử dụng, hãy chọn tên khác!');
+                    } else {
+                        showError(data_revert || 'Đăng ký thất bại!');
+                    }
+                },
+                error: function () {
+                    showError('Đăng ký thất bại, vui lòng thử lại!');
+                }
+            });
+        }
+
+        function checkForm() {
+            if ($.trim($("#usernamesignup").val()) == '') {
+                showError('Vui lòng nhập tên tài khoản!');
+                $("#usernamesignup").focus();
+            } else if ($("#passwordsignup").val() == '') {
+                showError('Vui lòng nhập mật khẩu!');
+                $("#passwordsignup").focus();
+            } else {
+                xmlhttpPostReg();
+            }
+            return false;
+        }
+
+        $(document).ready(function () {
+            // Generate floating golden sparkles
+            var container = document.getElementById("sparkles");
+            if (container) {
+                for (var i = 0; i < 24; i++) {
+                    var s = document.createElement("span");
+                    var size = 3 + Math.random() * 6;
+                    s.className = "sparkle";
+                    s.style.width = size + "px";
+                    s.style.height = size + "px";
+                    s.style.left = (Math.random() * 100) + "%";
+                    s.style.animationDuration = (7 + Math.random() * 10) + "s";
+                    s.style.animationDelay = (-Math.random() * 14) + "s";
+                    container.appendChild(s);
+                }
             }
 
-        </style>
-         <script type="text/javascript" src="script/jquery-1.7.2.min.js"></script>        
-        <script type="text/javascript" src="script/webtoolkit.md5.js"></script>
-        <script type="text/javascript" src="script/jquery.corner.js"></script>
-        <script src="script/jquery-ui-1.8.21.custom.js" type="text/javascript"></script>
-        <script src="script/jquery.ui.button.js"></script>
-        <script type="text/javascript">
-            $(document).ready(function () {
-                $("#password").keypress(function (e) {
-                    if (e.keyCode == 13) {                       
-                        checklogin();
-                    }
-                });
+            if (window.location.hash === "#toregister") {
+                switchTab("register");
+            } else {
+                switchTab("login");
+            }
+
+            $(window).bind("hashchange", function () {
+                if (window.location.hash === "#toregister") switchTab("register");
+                else if (window.location.hash === "#tologin") switchTab("login");
             });
 
-            function xmlhttpPost(strURL, type) {
-                showObj();
-                var dataStr = getquerystring();
-                if (type == 2)
-                {
-                    dataStr = getquerydonereg();
-                }
-                $.ajax({
-                    type: 'GET',
-                    url: strURL,
-                    data: dataStr,
-                    success: function (data_revert) {
+            $("#username, #password").keypress(function (e) {
+                if (e.keyCode == 13) { return checklogin(); }
+            });
+            $("#usernamesignup, #passwordsignup").keypress(function (e) {
+                if (e.keyCode == 13) { return checkForm(); }
+            });
+        });
+    </script>
+</head>
+<body>
+    <div class="bg-stage"></div>
+    <div class="sparkles" id="sparkles"></div>
 
-                        if (data_revert == "ok") {
-                            location.replace("loading.htm");
-                            //showObj();
-                        }
-                        else{
-                            hideObj();
-                            $("#loading").html('<span style="color:red; font-size: 14px;">' + data_revert + '</span>');
-                        }
-
-                    }
-                });
-
-            }
-            function getquerystring() {
-                var username = $("#username").val();
-                var password = MD5($("#password").val());
-                qstr = 'username=' + escape(username) + '&password=' + escape(password);
-                return qstr;
-            }
-            function checklogin() {                
-                if ($("#username").val() == '') {                    
-                    //return true;
-                    showError('Bạn chưa nhập Tài khoản');
-                    return false;
-                }
-                else if ($("#password").val() == '') {                   
-                    //return true;
-                    showError('Bạn chưa nhập Mật khẩu');
-                    return false;
-                }
-                else {
-                    xmlhttpPost("checkuser.ashx", 1); 
-                    return false;
-                }
-                
-            }
-
-            function hideObj() {
-
-                $("#TB_overlayBG").delay(2000).fadeOut('slow');
-                $("#DynamicContent").delay(2000).fadeOut('slow');//.css({ display: "none" });
-            }
-            function showObj() {
-                $('#DynamicContent').corner("keep");
-                $("#TB_overlayBG").fadeIn();//.css({ display: "block" });
-                $("#DynamicContent").fadeIn();
-                $("#loading").html("Hệ thống đang xử lý!<br/><br/><img alt=\"\"  src=\"images/loading.gif\" />");
-                var top = Math.max($(window).height() / 2 - $("#DynamicContent")[0].offsetHeight / 2, 0);
-                var left = Math.max($(window).width() / 2 - $("#DynamicContent")[0].offsetWidth / 2, 0);
-                $("#DynamicContent").css('top', top + "px");
-                $("#DynamicContent").css('left', left + "px");
-                $("#DynamicContent").css('position', 'fixed');
-            }
-            //$("#DynamicContent").live("click", function () {
-                //$(this).hide();
-                //$("#TB_overlayBG").hide();
-            //});
-            function showError(content) {
-                $('#ErrorContent').corner("keep");
-                $("#TB_overlayBG").fadeIn().delay(2000).fadeOut('slow');
-                $("#ErrorContent").fadeIn().delay(2000).fadeOut('slow');
-                $("#content").html('<span style="color:red; font-size: 14px;">' + content + '</span>');
-                var top = Math.max($(window).height() / 2 - $("#ErrorContent")[0].offsetHeight / 2, 0);
-                var left = Math.max($(window).width() / 2 - $("#ErrorContent")[0].offsetWidth / 2, 0);
-                $("#ErrorContent").css('top', top + "px");
-                $("#ErrorContent").css('left', left + "px");
-                $("#ErrorContent").css('position', 'fixed');
-            }
-             </script>
-    </head>
-    <body>
-        <div class="container">
-
-            <!-- Codrops top bar -->
-            <div class="codrops-top">                
-                <div class="clr"></div>
+    <div class="page-wrap">
+        <header class="brand">
+            <img class="brand-logo" src="images/logogunny.png" alt="Gunny Online" onerror="this.style.display='none'" />
+            <div class="brand-badge">
+                <span class="brand-dot"></span>
+                DDTank 4.1 &middot; Gunny Private Server
             </div>
-            <!--/ Codrops top bar -->
-            <header>
-                <h1>Chào mừng bạn đến với <span>Private DDTank II ver5.1</span></h1>
-				<nav class="codrops-demos">
-					<span>Click <strong>"Đăng ký nhanh"</strong> để tham gia cùng chúng tôi.</span>					
-				</nav>
-            </header>
+        </header>
 
-            <section>				
-                <div id="container_demo" >
-                    <!-- hidden anchor to stop jump-->
-                    <a class="hiddenanchor" id="toregister"></a>
-                    <a class="hiddenanchor" id="tologin"></a>
-                    <div id="wrapper">
-                        <div id="login" class="animate form">
-                            <form  autocomplete="on"> 
-                                <h1>Đăng nhập</h1> 
-                                <p> 
-                                    <label for="username" class="uname" data-icon="u" > Tài khoản </label>
-                                    <input id="username" name="username" required="required" type="text" placeholder="vd. account"/>
-                                </p>
-                                <p> 
-                                    <label for="password" class="youpasswd" data-icon="p"> Mật khẩu </label>
-                                    <input id="password" name="password" required="required" type="password" placeholder="vd. X8df!90EO" /> 
-                                </p>
-                               
-                                <p class="login button"> 
-                                    <input type="submit" value="Đăng nhập" onclick="return checklogin();"/> 
-								</p>
-                                <p class="change_link">
-									Bạn chưa có tài khoản ?
-									<a href="#toregister" class="to_register">Đăng ký nhanh</a>
-								</p>
-                            </form>
-                        </div>
-                        <script>
-                            // "Đăng ký nhanh": only a username and a password (auth/register.ashx answers "ok",
-                            // "exit" when the username is taken, or an error message), then log in with them.
-                            function xmlhttpPostReg() {
-                                $.ajax({
-                                    type: 'POST',
-                                    url: 'auth/register.ashx',
-                                    data: {
-                                        username: $("#usernamesignup").val(),
-                                        password: $("#passwordsignup").val()
-                                    },
-                                    success: function (data_revert) {
-                                        if (data_revert == "ok") {
-                                            xmlhttpPost("checkuser.ashx", 2);
-                                        }
-                                        else if (data_revert == "exit") {
-                                            showError('Tài khoản đã được sử dụng!');
-                                        }
-                                        else {
-                                            showError(data_revert);
-                                        }
-                                    },
-                                    error: function () {
-                                        showError('Đăng ký thất bại, vui lòng thử lại!');
-                                    }
-                                });
-                            }
+        <main class="auth-card">
+            <div class="tab-bar" role="tablist">
+                <button type="button" id="tabLogin" class="tab-btn active" onclick="switchTab('login')">Đăng nhập</button>
+                <button type="button" id="tabRegister" class="tab-btn" onclick="switchTab('register')">Đăng ký nhanh</button>
+            </div>
 
-                            function getquerydonereg() {
-                                var username = $("#usernamesignup").val();
-                                var password = MD5($("#passwordsignup").val());
-                                qstr = 'username=' + escape(username) + '&password=' + escape(password);
-                                return qstr;
-                            }
-                            function checkForm() {
-                                if ($.trim($("#usernamesignup").val()) == '') {
-                                    showError('Vui lòng nhập tên tài khoản!');
-                                }
-                                else if ($("#passwordsignup").val() == '') {
-                                    showError('Vui lòng nhập mật khẩu!');
-                                }
-                                else {
-                                    xmlhttpPostReg();
-                                }
-                                return false;
-                            }
-                            
-                        </script>
-                        <div id="register" class="animate form">
-                            <form  autocomplete="on"> 
-                                <h1> Đăng ký nhanh </h1> 
-                                <p> 
-                                    <label for="usernamesignup" class="uname" data-icon="u">Tài khoản</label>
-                                    <input id="usernamesignup" name="usernamesignup" required="required" type="text" placeholder="vd. myaccount" />
-                                </p>
-                                <p> 
-                                    <label for="passwordsignup" class="youpasswd" data-icon="p">Mật khẩu </label>
-                                    <input id="passwordsignup" name="passwordsignup" required="required" type="password" placeholder="vd. X8df!90EO"/>
-                                </p>
-                                <p class="signin button"> 
-									<input type="submit" value="Đăng ký"  onclick="return checkForm();"/> 
-								</p>
-                                <p class="change_link">  
-									Đã có tài khoản.
-									<a href="#tologin" class="to_register">  Về trang đăng nhập</a>
-								</p>
-                            </form>
+            <div id="authAlert" class="alert-box" role="alert">
+                <span id="authAlertText"></span>
+            </div>
+
+            <!-- Login Panel -->
+            <section id="login" class="panel active">
+                <h1 class="panel-title">Chào mừng trở lại!</h1>
+                <p class="panel-sub">Đăng nhập để tiếp tục hành trình chinh phục Vương quốc Gà.</p>
+                <form autocomplete="on" onsubmit="return checklogin();">
+                    <div class="field">
+                        <label for="username">Tài khoản</label>
+                        <div class="input-wrap">
+                            <input id="username" name="username" required="required" type="text" placeholder="Nhập tên tài khoản..." />
+                            <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                         </div>
-						
                     </div>
-                </div>  
+                    <div class="field">
+                        <label for="password">Mật khẩu</label>
+                        <div class="input-wrap">
+                            <input id="password" name="password" required="required" type="password" placeholder="Nhập mật khẩu..." />
+                            <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                            <button type="button" class="eye-btn" onclick="togglePassword('password', this)" aria-label="Hiện mật khẩu">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-primary">Vào Game Ngay</button>
+                </form>
+                <div class="switch-hint">
+                    Chưa có tài khoản?
+                    <a href="#toregister" onclick="switchTab('register'); return false;">Đăng ký nhanh 5 giây &rarr;</a>
+                </div>
             </section>
+
+            <!-- Register Panel -->
+            <section id="register" class="panel">
+                <h1 class="panel-title">Tạo tài khoản mới</h1>
+                <p class="panel-sub">Chỉ cần tài khoản &amp; mật khẩu — tự động vào game ngay sau khi đăng ký.</p>
+                <form autocomplete="on" onsubmit="return checkForm();">
+                    <div class="field">
+                        <label for="usernamesignup">Tài khoản</label>
+                        <div class="input-wrap">
+                            <input id="usernamesignup" name="usernamesignup" required="required" type="text" placeholder="vd. gunnerpro" />
+                            <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="passwordsignup">Mật khẩu</label>
+                        <div class="input-wrap">
+                            <input id="passwordsignup" name="passwordsignup" required="required" type="password" placeholder="Tạo mật khẩu dễ nhớ..." />
+                            <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                            <button type="button" class="eye-btn" onclick="togglePassword('passwordsignup', this)" aria-label="Hiện mật khẩu">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-primary btn-register">Đăng Ký &amp; Chơi Ngay</button>
+                </form>
+                <div class="switch-hint">
+                    Đã có tài khoản?
+                    <a href="#tologin" onclick="switchTab('login'); return false;">&larr; Quay lại đăng nhập</a>
+                </div>
+            </section>
+        </main>
+
+        <div class="perk-strip">
+            <span class="perk-chip">&#9889; Chơi trực tiếp trên trình duyệt (Ruffle)</span>
+            <span class="perk-chip">&#127873; Nhập code <strong>VIP999</strong> nhận quà</span>
+            <span class="perk-chip">&#128293; Đấu bot 1–4 siêu nhanh</span>
         </div>
+    </div>
 
+    <div id="TB_overlayBG"></div>
     <div id="DynamicContent">
-	<div id="loading" >
-      Đang xử lý, xin chờ trong giây lát!
-	  <img alt=""  src="images/loading.gif" />
-     </div>               		
-	</div>
-
-    <div id="ErrorContent">
-	    <div id="content" >
-        </div>               		
-	</div>
-
-<div id="TB_overlayBG">
-</div>
-    </body>
+        <div class="spinner"></div>
+        <div id="loading">Hệ thống đang xử lý...</div>
+    </div>
+</body>
 </html>
