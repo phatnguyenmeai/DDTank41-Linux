@@ -62,7 +62,8 @@ settings() {
       add Web.ResourceCacheRoot /data/resource-cache
       [ -n "${DDTANK_RUFFLE_URL:-}" ] && add Web.RuffleUrl "$DDTANK_RUFFLE_URL"
       [ -n "${DDTANK_RESOURCE_UPSTREAM:-}" ] && add Web.ResourceUpstream "$DDTANK_RESOURCE_UPSTREAM"
-      add LoginUrl "$PUBLIC/Request/CreateLogin.aspx"
+      # LoginGamePage calls CreateLogin.aspx server-side inside this container (avoid hairpin NAT to $PUBLIC).
+      add LoginUrl "http://127.0.0.1:$WEB/Request/CreateLogin.aspx"
       add LoginOnUrl "$PUBLIC/index.htm?open=self"
       add FlashUrl "$PUBLIC/playgame.aspx"
       add FlashConfig "$PUBLIC/flash/config.xml"
