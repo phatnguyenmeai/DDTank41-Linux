@@ -856,6 +856,28 @@
                     { id: 13861, count: 1, valid: 0, str: 0, comp: 0 }    // Set Thánh Gióng
                 ]
             },
+            armor: {
+                title: "Quà Top: Áo & Nón Top-Notch (+12 Full)",
+                content: "Nón Vua Thủ Vệ (+12 Full 50) & Hoàng Kim Thần Long Giáp (+12 Full 50) cho cả Nam và Nữ, kèm 999 Châu báu chúc phúc thuộc tính.",
+                items: [
+                    { id: 1761, count: 1, valid: 0, str: 12, comp: 50 },  // Vua Thủ Vệ (Nam)
+                    { id: 5527, count: 1, valid: 0, str: 12, comp: 50 },  // Hoàng Kim Thần Long Giáp (Nam)
+                    { id: 1861, count: 1, valid: 0, str: 12, comp: 50 },  // Vua Thủ Vệ (Nữ)
+                    { id: 5627, count: 1, valid: 0, str: 12, comp: 50 },  // Hoàng Kim Thần Long Giáp (Nữ)
+                    { id: 11562, count: 999, valid: 0, str: 0, comp: 0 }  // Châu báu chúc phúc thuộc tính
+                ]
+            },
+            drillsAll: {
+                title: "Quà Top: Full Mũi Khoan Cấp 1–5 (x999)",
+                content: "Trọn bộ Mũi khoan cấp 1, 2, 3, 4, 5 (mỗi loại x999).",
+                items: [
+                    { id: 11035, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 1
+                    { id: 11036, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 2
+                    { id: 11026, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 3
+                    { id: 11027, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 4
+                    { id: 11034, count: 999, valid: 0, str: 0, comp: 0 }  // Mũi khoan cấp 5
+                ]
+            },
             enhance: {
                 title: "Quà Top: Combo Đá Cường Hóa & Tăng Bậc",
                 content: "Đá cường hóa 5, Bùa may mắn 100%, Đá tăng bậc và Châu báu chúc phúc Công/Thủ (x999).",
@@ -868,14 +890,36 @@
                 ]
             },
             drills: {
-                title: "Quà Top: Combo Đục Lỗ, Chúc Phúc & Tiềm Năng",
-                content: "Châu báu chúc phúc thuộc tính, Mũi khoan cấp 3/4/5 và Nguồn sức mạnh (x999).",
+                title: "Quà Top: Chúc Phúc TT, Tiềm Năng & Chiến Hồn",
+                content: "Châu báu chúc phúc thuộc tính, Nguồn sức mạnh, Chiến hồn đơn, Đá tím & Đá Manh Hóa (x999).",
                 items: [
-                    { id: 11562, count: 999, valid: 0, str: 0, comp: 0 }, // Châu báu chúc phúc thuộc tính
-                    { id: 11034, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 5
-                    { id: 11027, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 4
-                    { id: 11026, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 3
-                    { id: 11689, count: 999, valid: 0, str: 0, comp: 0 }  // Nguồn sức mạnh
+                    { id: 11562, count: 999, valid: 0, str: 0, comp: 0 },  // Châu báu chúc phúc thuộc tính
+                    { id: 11689, count: 999, valid: 0, str: 0, comp: 0 },  // Nguồn sức mạnh
+                    { id: 100100, count: 999, valid: 0, str: 0, comp: 0 }, // Chiến hồn đơn
+                    { id: 11160, count: 999, valid: 0, str: 0, comp: 0 },  // Đá tím
+                    { id: 201567, count: 999, valid: 0, str: 0, comp: 0 }  // Đá Manh Hóa
+                ]
+            },
+            beadsDmg5: {
+                title: "Quà Top: 5x S-Châu Báu Sát Thương Lv5",
+                content: "5 viên SChâu báu thuộc tính - Sát thương Lv5.",
+                items: [
+                    { id: 313511, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313511, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313511, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313511, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313511, count: 1, valid: 0, str: 0, comp: 0 }
+                ]
+            },
+            beadsGuard5: {
+                title: "Quà Top: 5x S-Châu Báu Hộ Giáp Lv5",
+                content: "5 viên SChâu báu thuộc tính - Hộ giáp Lv5.",
+                items: [
+                    { id: 313512, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313512, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313512, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313512, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 313512, count: 1, valid: 0, str: 0, comp: 0 }
                 ]
             },
             beadsAtk: {
@@ -1050,25 +1094,41 @@
                         <span class="qa-btn-name">&#128737; Vũ Khí Phụ, Cánh &amp; Set</span>
                         <span class="qa-btn-desc">Thiên Sứ +12, Khiên +12, Cánh Cát Bụi, Huy Chương, Thánh Gióng</span>
                     </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('armor')">
+                        <span class="qa-btn-name">&#128081; Áo &amp; Nón Top +12 (Nam/Nữ)</span>
+                        <span class="qa-btn-desc">Vua Thủ Vệ + Hoàng Kim Thần Long Giáp (+12 Full 50)</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('drillsAll')">
+                        <span class="qa-btn-name">&#128295; Full Mũi Khoan Cấp 1–5</span>
+                        <span class="qa-btn-desc">Mũi khoan cấp 1, 2, 3, 4, 5 (mỗi loại x999)</span>
+                    </button>
                     <button type="button" class="qa-btn" onclick="applyTopPack('enhance')">
                         <span class="qa-btn-name">&#128142; Đá Cường Hóa &amp; Tăng Bậc</span>
-                        <span class="qa-btn-desc">Đá CH5, Bùa 100%, Đá tăng bậc, Châu báu chúc phúc (x999)</span>
+                        <span class="qa-btn-desc">Đá CH5, Bùa 100%, Đá tăng bậc, Chúc phúc Công/Thủ (x999)</span>
                     </button>
                     <button type="button" class="qa-btn" onclick="applyTopPack('drills')">
-                        <span class="qa-btn-name">&#128293; Đục Lỗ &amp; Nguồn Sức Mạnh</span>
-                        <span class="qa-btn-desc">Mũi khoan Lv3/4/5, Chúc phúc TT, Nguồn sức mạnh (x999)</span>
+                        <span class="qa-btn-name">&#128293; Chúc Phúc TT &amp; Chiến Hồn</span>
+                        <span class="qa-btn-desc">Chúc phúc TT, Nguồn SM, Chiến hồn đơn, Đá tím, Đá MH (x999)</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('pets')">
+                        <span class="qa-btn-name">&#128009; Pet 5 Sao &amp; Manh Hóa</span>
+                        <span class="qa-btn-desc">Rồng Băng Giá, Phượng Hoàng Lửa, Huyền Vũ, Đá MH, Thức ăn</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('beadsDmg5')">
+                        <span class="qa-btn-name">&#128165; 5x S-Sát Thương Lv5</span>
+                        <span class="qa-btn-desc">5 viên SChâu báu thuộc tính - Sát thương Lv5 (1 lần gửi)</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('beadsGuard5')">
+                        <span class="qa-btn-name">&#128737; 5x S-Hộ Giáp Lv5</span>
+                        <span class="qa-btn-desc">5 viên SChâu báu thuộc tính - Hộ giáp Lv5 (1 lần gửi)</span>
                     </button>
                     <button type="button" class="qa-btn" onclick="applyTopPack('beadsAtk')">
                         <span class="qa-btn-name">&#10024; S-Châu Báu Công Lv5</span>
                         <span class="qa-btn-desc">Xuyên giáp, Bạo kích, Hút máu, Thần báo, Sát thương Lv5</span>
                     </button>
                     <button type="button" class="qa-btn" onclick="applyTopPack('beadsDef')">
-                        <span class="qa-btn-name">&#128737; S-Châu Báu Thủ Lv5</span>
+                        <span class="qa-btn-name">&#128304; S-Châu Báu Thủ Lv5</span>
                         <span class="qa-btn-desc">Chống đào, Hấp thụ, Nộ, Hộ giáp Lv5 + 999 Đá tím</span>
-                    </button>
-                    <button type="button" class="qa-btn" onclick="applyTopPack('pets')">
-                        <span class="qa-btn-name">&#128009; Pet 5 Sao &amp; Manh Hóa</span>
-                        <span class="qa-btn-desc">Rồng Băng Giá, Phượng Hoàng Lửa, Huyền Vũ, Đá MH, Thức ăn</span>
                     </button>
                 </div>
             </div>
