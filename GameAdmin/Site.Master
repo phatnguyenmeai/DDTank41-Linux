@@ -15,10 +15,10 @@
     <link href="~/Styles/thickbox.css" rel="stylesheet" type="text/css" />
     <link href="~/Styles/popup.css" rel="stylesheet" type="text/css" />
     <link href="~/Scripts/scroll/css/website.css" rel="stylesheet" type="text/css" />
-    <link href="~/Styles/Site.css" rel="stylesheet" type="text/css" />
+    <link href="~/Styles/Site.css?v=2" rel="stylesheet" type="text/css" />
     <script src="../Scripts/jquery-1.7.min.js" type="text/javascript"></script>
     <script src="../Scripts/thickbox.js" type="text/javascript"></script>
-    <script src="../Scripts/smartpaginator.js" type="text/javascript"></script>
+    <script src="../Scripts/smartpaginator.js?v=2" type="text/javascript"></script>
     <script src="../Scripts/jquery.corner.js" type="text/javascript"></script>
     <script src="../Scripts/jquery.form.js" type="text/javascript"></script>
     <script src="../Scripts/jquery.bgpos.js" type="text/javascript"></script>

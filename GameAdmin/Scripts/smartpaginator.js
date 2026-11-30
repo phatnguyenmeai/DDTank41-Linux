@@ -41,13 +41,22 @@
                 var btnFirst = $('<div/>').text(settings.first).click(function () { if ($(this).hasClass('disabled')) return false; currentPage = 0; navigate(0); }).addClass('btn');
                 var btnLast = $('<div/>').text(settings.last).click(function () { if ($(this).hasClass('disabled')) return false; currentPage = totalpages - 1; navigate(currentPage); }).addClass('btn');
                 var inputPage = $('<input/>').attr('type', 'text').keydown(function (e) {
+                    if (e.which == 13) {
+                        e.preventDefault();
+                        if (inputPage.val() != '') {
+                            currentPage = parseInt(inputPage.val(), 10) - 1;
+                            navigate(currentPage);
+                        }
+                        return;
+                    }
                     if (isTextSelected(inputPage)) inputPage.val('');
-                    if (e.which >= 48 && e.which < 58) {
-                        var value = parseInt(inputPage.val() + (e.which - 48));
+                    if ((e.which >= 48 && e.which < 58) || (e.which >= 96 && e.which <= 105)) {
+                        var digit = e.which >= 96 ? (e.which - 96) : (e.which - 48);
+                        var value = parseInt(inputPage.val() + digit, 10);
                         if (!(value > 0 && value <= totalpages)) e.preventDefault();
-                    } else if (!(e.which == 8 || e.which == 46)) e.preventDefault();
+                    } else if (!(e.which == 8 || e.which == 46 || e.which == 37 || e.which == 39)) e.preventDefault();
                 });
-                var btnGo = $('<input/>').attr('type', 'button').attr('value', settings.go).addClass('btn').click(function () { if (inputPage.val() == '') return false; else { currentPage = parseInt(inputPage.val()) - 1; navigate(currentPage); } });
+                var btnGo = $('<input/>').attr('type', 'button').attr('value', settings.go).addClass('btn').click(function () { if (inputPage.val() == '') return false; else { currentPage = parseInt(inputPage.val(), 10) - 1; navigate(currentPage); } });
                 container.append(btnFirst).append(btnPrev).append(list).append(btnNext).append(btnLast).append($('<div/>').addClass('short').append(inputPage).append(btnGo));
                 if (settings.display == 'single') {
                     btnGo.css('display', 'none');
@@ -59,14 +68,11 @@
                 navigate(currentPage);
                 initialized = true;
                 function showLabels(pageIndex) {
-                    container.find('span').remove();
+                    container.find('span, .pager-info').remove();
+                    var start = settings.totalrecords === 0 ? 0 : (pageIndex * settings.recordsperpage + 1);
                     var upper = (pageIndex + 1) * settings.recordsperpage;
                     if (upper > settings.totalrecords) upper = settings.totalrecords;
-                    container.append($('<span/>').append($('<b/>').text(pageIndex * settings.recordsperpage + 1)))
-                                             .append($('<span/>').text('-'))
-                                             .append($('<span/>').append($('<b/>').text(upper)))
-                                             .append($('<span/>').text('of'))
-                                             .append($('<span/>').append($('<b/>').text(settings.totalrecords)));
+                    container.append($('<div/>').addClass('pager-info').html('<b>' + start + '–' + upper + '</b> / ' + settings.totalrecords + ' (Trang ' + (pageIndex + 1) + '/' + Math.max(totalpages, 1) + ')'));
                 }
                 function buildNavigation(startPage) {
                     list.find('li').remove();
@@ -86,10 +92,6 @@
                     inputPage.val((startPage + 1));
                     list.find('li a').addClass(settings.theme).removeClass('active');
                     list.find('li:eq(0) a').addClass(settings.theme).addClass('active');
-                    //set width of paginator
-                    var sW = list.find('li:eq(0) a').outerWidth() + (parseInt(list.find('li:eq(0)').css('margin-left')) * 2);
-                    var width = sW * list.find('li').length;
-                    list.css({ width: width });
                     showRequiredButtons(startPage);
                 }
                 function navigate(topage) {

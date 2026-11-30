@@ -244,11 +244,10 @@ namespace GameAdmin.Web
                 {
                     ItemTemplateInfo item = items[i];
                     int id = item.TemplateID;
-                    html += "<td style=\"text-align: center; border: thin #000080 solid; width: 95px; height: 95px;\"";
+                    html += "<td class=\"item-tile\"";
                     if (item.Pic != "default" && id != -300 && id != -200 && id != -100 && id != 10200)
                     {
-                        html += "onmouseout=\"$(this).css({ background: '#C4C4C4'});\"";
-                        html += "onmouseover=\"$(this).css({ background: '#D2FFA6'});\">";
+                        html += ">";
                         html += ItemHtml.IconBox(ItemHtml.Icon(ItemHtml.IconUrl(item), "class=\"personPopupTrigger\" onclick=\"call_addItems("
                             + clickArgs(item) + ");\" alt=\"" + id + ",ItemsInfo,popup\"", "cursor: pointer; "));
                     }
@@ -266,7 +265,7 @@ namespace GameAdmin.Web
         private static string Paginator(int total, int length, int perPage, string onChange)
         {
             return "<script type=\"text/javascript\">$(function() {$('#show_smartpaginator').smartpaginator({ totalrecords: " + total
-                + ",length: " + length + ", recordsperpage: " + perPage + ", controlClass:'pager2', onchange: function (newPage) {"
+                + ",length: " + Math.Max(length, 5) + ", recordsperpage: " + perPage + ", controlClass:'pager2', onchange: function (newPage) {"
                 + onChange + "}});});</script>";
         }
 

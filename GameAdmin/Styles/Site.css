@@ -413,65 +413,135 @@ button.adm-btn:hover {
     display: none !important;
 }
 
-/* SmartPaginator Dark Theme Override */
-.pager {
-    background: rgba(2, 6, 23, 0.55) !important;
-    border: 1px solid rgba(148, 163, 184, 0.2) !important;
+/* SmartPaginator Dark Theme Override (covers both .pager and .pager2) */
+.pager,
+.pager2 {
+    background: rgba(2, 6, 23, 0.65) !important;
+    border: 1px solid rgba(148, 163, 184, 0.22) !important;
     border-radius: 12px !important;
-    padding: 8px 10px !important;
+    padding: 8px 12px !important;
+    margin: 0 !important;
     height: auto !important;
     width: 100% !important;
     display: flex !important;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 4px;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    box-sizing: border-box !important;
 }
 
-.pager.black,
-.pager.green,
-.pager.red {
+.pager.black, .pager.green, .pager.red,
+.pager2.black, .pager2.green, .pager2.red {
     background-image: none !important;
+    background-color: rgba(2, 6, 23, 0.65) !important;
+}
+
+.pager ul,
+.pager2 ul {
+    list-style: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    float: none !important;
+    width: auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+}
+
+.pager ul li,
+.pager2 ul li {
+    display: inline-flex !important;
+    margin: 0 !important;
+    padding: 0 !important;
 }
 
 .pager .btn,
-.pager ul li a {
-    background: rgba(30, 41, 59, 0.85) !important;
-    border: 1px solid rgba(148, 163, 184, 0.25) !important;
-    border-radius: 7px !important;
+.pager2 .btn,
+.pager ul li a,
+.pager2 ul li a {
+    float: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 32px !important;
+    width: auto !important;
+    height: 30px !important;
+    padding: 0 10px !important;
+    margin: 0 !important;
+    background: rgba(30, 41, 59, 0.88) !important;
+    border: 1px solid rgba(148, 163, 184, 0.26) !important;
+    border-radius: 8px !important;
     color: #e2e8f0 !important;
     font-size: 12px !important;
-    font-weight: 600 !important;
-    padding: 4px 9px !important;
-    margin: 0 2px !important;
-    height: auto !important;
-    line-height: 1.4 !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    text-shadow: none !important;
 }
 
 .pager ul li a.active,
-.pager .btn:hover,
-.pager ul li a:hover {
+.pager2 ul li a.active,
+.pager .btn:hover:not(.disabled),
+.pager2 .btn:hover:not(.disabled),
+.pager ul li a:hover,
+.pager2 ul li a:hover {
     background: linear-gradient(135deg, #fde68a, #f59e0b) !important;
     color: #1c1000 !important;
     border-color: transparent !important;
+    box-shadow: 0 4px 12px rgba(245, 158, 11, 0.32);
 }
 
-.pager .short {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+.pager .disabled,
+.pager2 .disabled {
+    opacity: 0.35 !important;
+    cursor: not-allowed !important;
+    pointer-events: none;
+    text-shadow: none !important;
 }
 
-.pager .short input[type="text"] {
-    width: 44px !important;
-    height: 26px !important;
-    padding: 2px 6px !important;
-    text-align: center;
+.pager div.short,
+.pager2 div.short {
+    float: none !important;
+    width: auto !important;
+    margin: 0 0 0 4px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
 }
 
-.pager span {
-    color: #94a3b8 !important;
+.pager div.short input[type="text"],
+.pager2 div.short input[type="text"] {
+    float: none !important;
+    width: 48px !important;
+    height: 30px !important;
+    padding: 0 6px !important;
+    margin: 0 !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(148, 163, 184, 0.3) !important;
+    background: rgba(15, 23, 42, 0.9) !important;
+    color: #fff !important;
+    text-align: center !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+}
+
+.pager .pager-info,
+.pager2 .pager-info {
     font-size: 12px !important;
+    color: #94a3b8 !important;
+    padding: 4px 10px !important;
+    border-radius: 999px !important;
+    background: rgba(15, 23, 42, 0.8) !important;
+    border: 1px solid rgba(148, 163, 184, 0.18) !important;
+    white-space: nowrap;
+}
+
+.pager .pager-info b,
+.pager2 .pager-info b {
+    color: #fde68a !important;
 }
 
 /* Hover Tooltip (popup.aspx / popupInfo.aspx) */

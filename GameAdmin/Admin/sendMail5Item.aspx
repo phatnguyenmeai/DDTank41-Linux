@@ -314,9 +314,12 @@
             border-spacing: 8px;
         }
 
-        #list_Items table td {
-            background: rgba(2, 6, 23, 0.65);
-            border: 1px solid rgba(148, 163, 184, 0.18);
+        #list_Items table td,
+        #list_Items table td.item-tile {
+            width: 96px;
+            height: 96px;
+            background: rgba(2, 6, 23, 0.72) !important;
+            border: 1px solid rgba(148, 163, 184, 0.2) !important;
             border-radius: 12px;
             padding: 4px;
             text-align: center;
@@ -324,11 +327,115 @@
             cursor: pointer;
         }
 
-        #list_Items table td:hover {
-            border-color: #fbbf24;
-            background: rgba(251, 191, 36, 0.14);
+        #list_Items table td:hover,
+        #list_Items table td.item-tile:hover {
+            border-color: #fbbf24 !important;
+            background: rgba(251, 191, 36, 0.16) !important;
             transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(251, 191, 36, 0.16);
+            box-shadow: 0 8px 20px rgba(251, 191, 36, 0.18);
+        }
+
+        /* Quick Actions — Top-Notch Packs */
+        .qa-card {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.85) 0%, rgba(30, 41, 59, 0.55) 100%);
+            border: 1px solid rgba(251, 191, 36, 0.34);
+            border-radius: 18px;
+            padding: 15px 18px 16px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+
+        .qa-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .qa-title {
+            font-size: 14.5px;
+            font-weight: 800;
+            color: #fde68a;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .qa-mode {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: rgba(2, 6, 23, 0.65);
+            border: 1px solid rgba(52, 211, 153, 0.35);
+            font-size: 12px;
+            font-weight: 600;
+            color: #a7f3d0;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .qa-mode input {
+            accent-color: #10b981;
+            width: 15px;
+            height: 15px;
+            cursor: pointer;
+        }
+
+        .qa-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .qa-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 3px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            background: rgba(2, 6, 23, 0.62);
+            color: #f8fafc;
+            font-family: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+
+        .qa-btn:hover {
+            border-color: #fbbf24;
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.16), rgba(16, 185, 129, 0.12));
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(251, 191, 36, 0.18);
+        }
+
+        .qa-btn-name {
+            font-size: 12.5px;
+            font-weight: 800;
+            color: #fef08a;
+            line-height: 1.3;
+        }
+
+        .qa-btn-desc {
+            font-size: 11px;
+            color: #94a3b8;
+            line-height: 1.35;
+        }
+
+        @media (max-width: 1020px) {
+            .qa-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 560px) {
+            .qa-grid {
+                grid-template-columns: 1fr;
+            }
         }
 
         #list_Items span {
@@ -713,6 +820,149 @@
             $("#TxtUserMoney").focus();
         }
 
+        // Curated Top-Notch Item Packs (verified against Project_Game34.Shop_Goods)
+        // Each item: { id, count, valid, str, comp } (comp applies to Attack/Defend/Agility/Luck)
+        var TOP_PACKS = {
+            weapons: {
+                title: "Quà Top: Bộ Vũ Khí Legend (+12)",
+                content: "Bộ 5 vũ khí mạnh nhất server (+12, Full hợp thành 50, vĩnh cửu).",
+                items: [
+                    { id: 71424, count: 1, valid: 0, str: 12, comp: 50 }, // Thần Khí - Băng Vương Côn
+                    { id: 71964, count: 1, valid: 0, str: 12, comp: 50 }, // LEGEND-Thánh Kiếm Theia
+                    { id: 71944, count: 1, valid: 0, str: 12, comp: 50 }, // LEGEND-Thương Cổ
+                    { id: 72244, count: 1, valid: 0, str: 12, comp: 50 }, // LEGEND-Rìu Thần
+                    { id: 72224, count: 1, valid: 0, str: 12, comp: 50 }  // LEGEND-Hoa Tuyết
+                ]
+            },
+            jewelry: {
+                title: "Quà Top: Bộ Trang Sức 13 Tuổi +10",
+                content: "2 Vòng Tay 13 Tuổi +10, 2 Nhẫn 13 Tuổi +10 và Dây Chuyền 13 Tuổi.",
+                items: [
+                    { id: 85384, count: 1, valid: 0, str: 0, comp: 50 },  // Vòng Tay 13 Tuổi +10
+                    { id: 85384, count: 1, valid: 0, str: 0, comp: 50 },  // Vòng Tay 13 Tuổi +10
+                    { id: 95384, count: 1, valid: 0, str: 0, comp: 50 },  // Nhẫn 13 Tuổi +10
+                    { id: 95384, count: 1, valid: 0, str: 0, comp: 50 },  // Nhẫn 13 Tuổi +10
+                    { id: 14056, count: 1, valid: 0, str: 0, comp: 0 }    // Dây Chuyền 13 Tuổi
+                ]
+            },
+            offhand: {
+                title: "Quà Top: Vũ Khí Phụ, Cánh & Huy Chương",
+                content: "LEGEND-Thiên Sứ Ban Phúc (+12), SUPER-Khiên Chống Dịch (+12), Cánh Cát Bụi, Huy Chương Thủ Lĩnh & Set Thánh Gióng.",
+                items: [
+                    { id: 17017, count: 1, valid: 0, str: 12, comp: 0 },  // LEGEND-Thiên Sứ Ban Phúc
+                    { id: 17023, count: 1, valid: 0, str: 12, comp: 0 },  // SUPER-Khiên Chống Dịch
+                    { id: 15154, count: 1, valid: 0, str: 0, comp: 0 },   // Cánh Cát Bụi
+                    { id: 50505, count: 1, valid: 0, str: 0, comp: 0 },   // Huy Chương Thủ Lĩnh
+                    { id: 13861, count: 1, valid: 0, str: 0, comp: 0 }    // Set Thánh Gióng
+                ]
+            },
+            enhance: {
+                title: "Quà Top: Combo Đá Cường Hóa & Tăng Bậc",
+                content: "Đá cường hóa 5, Bùa may mắn 100%, Đá tăng bậc và Châu báu chúc phúc Công/Thủ (x999).",
+                items: [
+                    { id: 11024, count: 999, valid: 0, str: 0, comp: 0 }, // Đá cường hóa 5
+                    { id: 11028, count: 999, valid: 0, str: 0, comp: 0 }, // Bùa may mắn 100%
+                    { id: 11150, count: 999, valid: 0, str: 0, comp: 0 }, // Đá tăng bậc
+                    { id: 11560, count: 999, valid: 0, str: 0, comp: 0 }, // Châu báu chúc phúc công kích
+                    { id: 11561, count: 999, valid: 0, str: 0, comp: 0 }  // Châu báu chúc phúc phòng ngự
+                ]
+            },
+            drills: {
+                title: "Quà Top: Combo Đục Lỗ, Chúc Phúc & Tiềm Năng",
+                content: "Châu báu chúc phúc thuộc tính, Mũi khoan cấp 3/4/5 và Nguồn sức mạnh (x999).",
+                items: [
+                    { id: 11562, count: 999, valid: 0, str: 0, comp: 0 }, // Châu báu chúc phúc thuộc tính
+                    { id: 11034, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 5
+                    { id: 11027, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 4
+                    { id: 11026, count: 999, valid: 0, str: 0, comp: 0 }, // Mũi khoan cấp 3
+                    { id: 11689, count: 999, valid: 0, str: 0, comp: 0 }  // Nguồn sức mạnh
+                ]
+            },
+            beadsAtk: {
+                title: "Quà Top: Bộ S-Châu Báu Tấn Công Lv5",
+                content: "Xuyên giáp, Bạo kích, Hút máu, Thần báo & Sát thương Lv5.",
+                items: [
+                    { id: 311525, count: 1, valid: 0, str: 0, comp: 0 },  // S-Xuyên giáp Lv5
+                    { id: 311526, count: 1, valid: 0, str: 0, comp: 0 },  // S-Bạo kích Lv5
+                    { id: 311527, count: 1, valid: 0, str: 0, comp: 0 },  // S-Hút máu Lv5
+                    { id: 311529, count: 1, valid: 0, str: 0, comp: 0 },  // S-Thần báo Lv5
+                    { id: 313511, count: 1, valid: 0, str: 0, comp: 0 }   // S-Sát thương Lv5
+                ]
+            },
+            beadsDef: {
+                title: "Quà Top: Bộ S-Châu Báu Phòng Thủ Lv5",
+                content: "Chống Đào, Hấp thụ, Nộ, Hộ giáp Lv5 & 999 Đá tím.",
+                items: [
+                    { id: 312512, count: 1, valid: 0, str: 0, comp: 0 },   // S-Chống Đào Lv5
+                    { id: 312514, count: 1, valid: 0, str: 0, comp: 0 },   // S-Hấp thụ Lv5
+                    { id: 312515, count: 1, valid: 0, str: 0, comp: 0 },   // S-Nộ Lv5
+                    { id: 313512, count: 1, valid: 0, str: 0, comp: 0 },   // S-Hộ giáp Lv5
+                    { id: 11160, count: 999, valid: 0, str: 0, comp: 0 }   // Đá tím
+                ]
+            },
+            pets: {
+                title: "Quà Top: Combo Pet 5 Sao & Nuôi Pet",
+                content: "Rồng Băng Giá, Phượng Hoàng Lửa 5 Sao, Huyền Vũ, 999 Đá Manh Hóa & 999 Thức Ăn Cao.",
+                items: [
+                    { id: 35330101, count: 1, valid: 0, str: 0, comp: 0 }, // Rồng Băng Giá
+                    { id: 35300101, count: 1, valid: 0, str: 0, comp: 0 }, // Phượng Hoàng Lửa 5 Sao
+                    { id: 35280101, count: 1, valid: 0, str: 0, comp: 0 }, // Huyền Vũ
+                    { id: 201567, count: 999, valid: 0, str: 0, comp: 0 }, // Đá Manh Hóa
+                    { id: 334103, count: 999, valid: 0, str: 0, comp: 0 }  // Thức Ăn (Cao)
+                ]
+            }
+        };
+
+        function applyTopPack(packKey) {
+            var pack = TOP_PACKS[packKey];
+            if (!pack) return;
+            var instant = $("#chkInstantSend").is(":checked");
+            if (instant && $.trim($("#TxtUserName").val()) === "") {
+                tb_showMiniPanel();
+                $("#miniPanelContent").html("Bạn hãy nhập <strong>Tài khoản nhận</strong> trước khi bật chế độ gửi nhanh 1-click!");
+                $("#TxtUserName").focus();
+                return;
+            }
+
+            clearForm();
+            $("#TxtTitle").val(pack.title);
+            $("#TextArea1").val(pack.content);
+
+            for (var i = 0; i < pack.items.length && i < 5; i++) {
+                (function (slot, item) {
+                    $("#HiddenItem" + slot).val(item.id);
+                    $("#HiddenCount" + slot).val(item.count);
+                    $("#HiddenValid" + slot).val(item.valid);
+                    $("#HiddenStreng" + slot).val(item.str);
+                    $("#HiddenAttack" + slot).val(item.comp);
+                    $("#HiddenDefend" + slot).val(item.comp);
+                    $("#HiddenAgility" + slot).val(item.comp);
+                    $("#HiddenLuck" + slot).val(item.comp);
+
+                    if (!instant) {
+                        var keys = item.valid + "." + item.str + "." + item.comp + "." + item.comp + "." + item.comp + "." + item.comp;
+                        var box = $("#td_item" + slot);
+                        box.html('<img src="../Images/uber-loading.gif"/>');
+                        jQuery.ajax({
+                            type: "POST",
+                            url: "mainRequest.ashx/AddItemsMail",
+                            data: "{GoodIDs:" + item.id + ",Keys:'" + keys + "',isPopup:1}",
+                            contentType: "application/json; charset=utf-8",
+                            dataType: "json",
+                            success: function (message) {
+                                var countBadge = item.count > 1 ? '<span style="position:absolute;bottom:2px;right:4px;font-size:10px;font-weight:800;color:#fde68a;background:rgba(2,6,23,.85);padding:1px 5px;border-radius:6px;">x' + item.count + '</span>' : '';
+                                box.html('<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">' + message.d + countBadge + '</div>');
+                            }
+                        });
+                    }
+                })(i + 1, pack.items[i]);
+            }
+
+            if (instant) {
+                call_SendMail();
+            }
+        }
+
         function setSlotOptions(slot, html) {
             var m = /ItemsInfo\.(\d+)\.(\d+)\.(\d+)\.(\d+)\.(\d+)\.(\d+)/.exec(html) || [null, 0, 0, 0, 0, 0, 0];
             var fields = ["Valid", "Streng", "Attack", "Defend", "Agility", "Luck"];
@@ -778,6 +1028,51 @@
 
         <!-- TAB 1: Gửi Vật Phẩm -->
         <div id="divSendMail">
+            <!-- Quick Actions Bar: Top-Notch Item Packs -->
+            <div class="qa-card" style="margin-bottom:16px;">
+                <div class="qa-head">
+                    <span class="qa-title">&#9889; Quick Actions — Gói Vật Phẩm Top-Notch</span>
+                    <label class="qa-mode" title="Bật để bấm là gửi thẳng vào hộp thư tài khoản nhận; tắt để nạp vào 5 ô xem &amp; tùy chỉnh trước">
+                        <input type="checkbox" id="chkInstantSend" />
+                        Gửi ngay lập tức (1-click)
+                    </label>
+                </div>
+                <div class="qa-grid">
+                    <button type="button" class="qa-btn" onclick="applyTopPack('weapons')">
+                        <span class="qa-btn-name">&#9876; Top Vũ Khí Legend +12</span>
+                        <span class="qa-btn-desc">Băng Vương Côn, Theia, Thương Cổ, Rìu Thần, Hoa Tuyết</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('jewelry')">
+                        <span class="qa-btn-name">&#128141; Trang Sức 13 Tuổi +10</span>
+                        <span class="qa-btn-desc">2 Vòng Tay +10, 2 Nhẫn +10, Dây Chuyền 13 Tuổi</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('offhand')">
+                        <span class="qa-btn-name">&#128737; Vũ Khí Phụ, Cánh &amp; Set</span>
+                        <span class="qa-btn-desc">Thiên Sứ +12, Khiên +12, Cánh Cát Bụi, Huy Chương, Thánh Gióng</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('enhance')">
+                        <span class="qa-btn-name">&#128142; Đá Cường Hóa &amp; Tăng Bậc</span>
+                        <span class="qa-btn-desc">Đá CH5, Bùa 100%, Đá tăng bậc, Châu báu chúc phúc (x999)</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('drills')">
+                        <span class="qa-btn-name">&#128293; Đục Lỗ &amp; Nguồn Sức Mạnh</span>
+                        <span class="qa-btn-desc">Mũi khoan Lv3/4/5, Chúc phúc TT, Nguồn sức mạnh (x999)</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('beadsAtk')">
+                        <span class="qa-btn-name">&#10024; S-Châu Báu Công Lv5</span>
+                        <span class="qa-btn-desc">Xuyên giáp, Bạo kích, Hút máu, Thần báo, Sát thương Lv5</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('beadsDef')">
+                        <span class="qa-btn-name">&#128737; S-Châu Báu Thủ Lv5</span>
+                        <span class="qa-btn-desc">Chống đào, Hấp thụ, Nộ, Hộ giáp Lv5 + 999 Đá tím</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('pets')">
+                        <span class="qa-btn-name">&#128009; Pet 5 Sao &amp; Manh Hóa</span>
+                        <span class="qa-btn-desc">Rồng Băng Giá, Phượng Hoàng Lửa, Huyền Vũ, Đá MH, Thức ăn</span>
+                    </button>
+                </div>
+            </div>
+
             <div class="mail-grid">
                 <!-- Left Column: Mail Form + 5 Attachment Slots -->
                 <div class="panel-card">
