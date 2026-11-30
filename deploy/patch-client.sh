@@ -58,6 +58,7 @@ CLASSES=(
   game.view.GameView
   game.view.experience.ExpView
   ddt.view.tips.GoodTip
+  store.data.StoreModel
 )
 
 REGISTER_CLASSES=(
