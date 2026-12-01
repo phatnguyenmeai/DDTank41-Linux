@@ -51,7 +51,11 @@ namespace Game.Server.Packets.Client
             using (PlayerBussiness db = new PlayerBussiness())
             {
                 MailInfo mail = db.GetMailSingle(client.Player.PlayerCharacter.ID, id);
-                if (GetAnnex(mail.Annex1) || GetAnnex(mail.Annex2) || GetAnnex(mail.Annex3) || GetAnnex(mail.Annex4) || GetAnnex(mail.Annex5))
+                if (mail == null)
+                {
+                    pkg.WriteBoolean(false);
+                }
+                else if (GetAnnex(mail.Annex1) || GetAnnex(mail.Annex2) || GetAnnex(mail.Annex3) || GetAnnex(mail.Annex4) || GetAnnex(mail.Annex5))
                 {
                     pkg.WriteBoolean(false);
                     client.Out.SendMailResponse(client.Player.PlayerId, eMailRespose.Receiver);

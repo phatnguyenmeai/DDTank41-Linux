@@ -4916,32 +4916,42 @@ END$$
 DROP PROCEDURE IF EXISTS `SP_Mail_Delete`$$
 CREATE PROCEDURE `SP_Mail_Delete`(IN p_ID INT, IN p_UserID INT, INOUT p_SenderID INT, OUT p_ReturnValue INT)
 proc: BEGIN
-  DECLARE v_Annex1 INT DEFAULT NULL;
-  DECLARE v_Annex2 INT DEFAULT NULL;
+  DECLARE v_Annex1 INT DEFAULT 0;
+  DECLARE v_Annex2 INT DEFAULT 0;
   DECLARE v_Type INT DEFAULT NULL;
   DECLARE v_Sender VARCHAR(100) DEFAULT NULL;
   DECLARE v_ReceiverID INT DEFAULT NULL;
   DECLARE v_Receiver VARCHAR(100) DEFAULT NULL;
   DECLARE v_Title VARCHAR(200) DEFAULT NULL;
   DECLARE v_Money INT DEFAULT NULL;
-  DECLARE v_Annex3 INT DEFAULT NULL;
-  DECLARE v_Annex4 INT DEFAULT NULL;
-  DECLARE v_Annex5 INT DEFAULT NULL;
+  DECLARE v_Annex3 INT DEFAULT 0;
+  DECLARE v_Annex4 INT DEFAULT 0;
+  DECLARE v_Annex5 INT DEFAULT 0;
   DECLARE v_NewTitle VARCHAR(200) DEFAULT NULL;
   DECLARE v_NewContent VARCHAR(200) DEFAULT NULL;
   DECLARE v_Remark VARCHAR(200) DEFAULT NULL;
   DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
   SET p_ReturnValue = 0;
   SET p_SenderID = 0;
-  SELECT `SenderID`, `Sender`, `ReceiverID`, `Receiver`, `Title`, `money`, IFNULL(`Annex1`, CAST(0 AS CHAR)), IFNULL(`Annex2`, CAST(0 AS CHAR)), `Type`, IFNULL(`Annex3`, CAST(0 AS CHAR)), IFNULL(`Annex4`, CAST(0 AS CHAR)), IFNULL(`Annex5`, CAST(0 AS CHAR)) INTO p_SenderID, v_Sender, v_ReceiverID, v_Receiver, v_Title, v_Money, v_Annex1, v_Annex2, v_Type, v_Annex3, v_Annex4, v_Annex5 FROM `User_Messages` WHERE `ID` = p_ID AND `ReceiverID` = p_UserID AND `IsExist` = 1 LIMIT 1;
-  IF v_Type IS NULL OR v_Type = 0 THEN
+  SELECT `SenderID`, `Sender`, `ReceiverID`, `Receiver`, LEFT(`Title`, 200), `money`,
+         CAST(COALESCE(NULLIF(TRIM(`Annex1`), ''), '0') AS SIGNED),
+         CAST(COALESCE(NULLIF(TRIM(`Annex2`), ''), '0') AS SIGNED),
+         `Type`,
+         CAST(COALESCE(NULLIF(TRIM(`Annex3`), ''), '0') AS SIGNED),
+         CAST(COALESCE(NULLIF(TRIM(`Annex4`), ''), '0') AS SIGNED),
+         CAST(COALESCE(NULLIF(TRIM(`Annex5`), ''), '0') AS SIGNED)
+    INTO p_SenderID, v_Sender, v_ReceiverID, v_Receiver, v_Title, v_Money, v_Annex1, v_Annex2, v_Type, v_Annex3, v_Annex4, v_Annex5
+    FROM `User_Messages`
+   WHERE `ID` = p_ID AND `ReceiverID` = p_UserID AND `IsExist` = 1
+   LIMIT 1;
+  IF v_ReceiverID IS NULL THEN
     SET p_ReturnValue = 3;
     LEAVE proc;
   END IF;
   START TRANSACTION;
   IF v_Type < 100 OR v_Money = 0 THEN
     SET p_SenderID = 0;
-    DELETE FROM `Sys_Users_Goods` WHERE `ItemID` IN (v_Annex1, v_Annex2, v_Annex3, v_Annex4, v_Annex5);
+    DELETE FROM `Sys_Users_Goods` WHERE `ItemID` IN (v_Annex1, v_Annex2, v_Annex3, v_Annex4, v_Annex5) AND `ItemID` > 0 AND `UserID` = 0;
     IF 0 <> 0 THEN
       ROLLBACK;
       SET p_ReturnValue = 1;
@@ -4952,7 +4962,7 @@ proc: BEGIN
     SET v_NewContent = `GetTranslation`('SP_Mail_Delete.Msg2');
     SET v_NewContent = REPLACE(v_NewContent, '{0}', v_Receiver);
     SET v_Remark = CONCAT('Gold:0,Money:0,Annex1:', CAST(v_Annex1 AS CHAR(20)), ',Annex2:', CAST(v_Annex2 AS CHAR(20)), ',Annex3:', CAST(v_Annex3 AS CHAR(20)), ',Annex4:', CAST(v_Annex4 AS CHAR(20)), ',Annex5:', CAST(v_Annex5 AS CHAR(20)));
-    INSERT INTO `User_Messages` (`SenderID`, `Sender`, `ReceiverID`, `Receiver`, `Title`, `Content`, `SendTime`, `IsRead`, `IsDelR`, `IfDelS`, `IsDelete`, `Annex1`, `Annex2`, `Gold`, `Money`, `IsExist`, `Type`, `Remark`, `Annex3`, `Annex4`, `Annex5`) VALUES (v_ReceiverID, v_Receiver, p_SenderID, v_Sender, v_NewTitle, v_NewContent, NOW(3), 0, 0, 0, 0, v_Annex1, v_Annex2, 0, 0, 1, 7, v_Remark, v_Annex3, v_Annex4, v_Annex5);
+    INSERT INTO `User_Messages` (`SenderID`, `Sender`, `ReceiverID`, `Receiver`, `Title`, `Content`, `SendTime`, `IsRead`, `IsDelR`, `IfDelS`, `IsDelete`, `Annex1`, `Annex2`, `Gold`, `Money`, `IsExist`, `Type`, `Remark`, `Annex3`, `Annex4`, `Annex5`) VALUES (v_ReceiverID, v_Receiver, p_SenderID, v_Sender, v_NewTitle, v_NewContent, NOW(3), 0, 0, 0, 0, IF(v_Annex1 > 0, CAST(v_Annex1 AS CHAR), ''), IF(v_Annex2 > 0, CAST(v_Annex2 AS CHAR), ''), 0, 0, 1, 7, v_Remark, IF(v_Annex3 > 0, CAST(v_Annex3 AS CHAR), ''), IF(v_Annex4 > 0, CAST(v_Annex4 AS CHAR), ''), IF(v_Annex5 > 0, CAST(v_Annex5 AS CHAR), ''));
     IF 0 <> 0 THEN
       ROLLBACK;
       SET p_ReturnValue = 1;

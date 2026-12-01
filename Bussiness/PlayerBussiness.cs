@@ -785,14 +785,14 @@ namespace Bussiness
                 sqlParameters[2].Direction = ParameterDirection.InputOutput;
                 sqlParameters[3] = new SqlParameter("@Result", SqlDbType.Int);
                 sqlParameters[3].Direction = ParameterDirection.ReturnValue;
-                flag = db.RunProcedure("SP_Mail_Delete", sqlParameters);
-                if ((int)sqlParameters[3].Value == 0)
+                bool ok = db.RunProcedure("SP_Mail_Delete", sqlParameters);
+                if (ok && sqlParameters[3].Value != null && sqlParameters[3].Value != DBNull.Value && Convert.ToInt32(sqlParameters[3].Value) == 0)
                 {
                     flag = true;
-                    senderID = (int)sqlParameters[2].Value;
+                    senderID = (sqlParameters[2].Value != null && sqlParameters[2].Value != DBNull.Value) ? Convert.ToInt32(sqlParameters[2].Value) : 0;
                     return flag;
                 }
-                return flag;
+                return false;
             }
             catch (Exception exception)
             {
@@ -822,14 +822,14 @@ namespace Bussiness
                 sqlParameters[2].Direction = ParameterDirection.InputOutput;
                 sqlParameters[3] = new SqlParameter("@Result", SqlDbType.Int);
                 sqlParameters[3].Direction = ParameterDirection.ReturnValue;
-                flag = db.RunProcedure("SP_Mail_Delete", sqlParameters);
-                if ((int)sqlParameters[3].Value == 0)
+                bool ok = db.RunProcedure("SP_Mail_Delete", sqlParameters);
+                if (ok && sqlParameters[3].Value != null && sqlParameters[3].Value != DBNull.Value && Convert.ToInt32(sqlParameters[3].Value) == 0)
                 {
                     flag = true;
-                    senderID = (int)sqlParameters[2].Value;
+                    senderID = (sqlParameters[2].Value != null && sqlParameters[2].Value != DBNull.Value) ? Convert.ToInt32(sqlParameters[2].Value) : 0;
                     return flag;
                 }
-                return flag;
+                return false;
             }
             catch (Exception exception)
             {
