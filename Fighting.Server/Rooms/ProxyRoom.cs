@@ -24,6 +24,8 @@ namespace Fighting.Server.Rooms
 
         public int PickUpCount;
 
+        public long WaitStartTick;
+
         public int selfId;
 
         public bool startWithNpc;
@@ -125,6 +127,7 @@ namespace Fighting.Server.Rooms
 			m_isAutoBot = isBot;
 			m_isSmartBot = isSmartBot;
 			PickUpCount = 0;
+			WaitStartTick = TickHelper.GetTickCount();
 			HaveNewbie = false;
 			if (GameType == eGameType.EliteGameScore)
 			{

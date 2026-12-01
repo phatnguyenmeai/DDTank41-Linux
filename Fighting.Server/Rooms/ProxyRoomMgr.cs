@@ -19,10 +19,10 @@ namespace Fighting.Server.Rooms
         public static readonly int PICK_UP_INTERVAL = 5000;
 
         /// <summary>
-        /// Matchmaking ticks a Match room waits for a human opponent before an AutoBot is requested.
-        /// appSettings "AutoBotWaitSeconds" (0 = request a bot on the first tick); default 4 ticks (~20s).
+        /// Milliseconds a Match room waits for a human opponent before an AutoBot is requested.
+        /// appSettings "AutoBotWaitSeconds" (0 = request a bot immediately); default 15s.
         /// </summary>
-        public static readonly int AUTO_BOT_WAIT_TICKS = ReadAutoBotWaitTicks();
+        public static readonly long AUTO_BOT_WAIT_MS = ReadAutoBotWaitMs();
 
         public static readonly int CLEAR_ROOM_INTERVAL = 250;
 
@@ -44,6 +44,7 @@ namespace Fighting.Server.Rooms
 
         public static bool Setup()
         {
+            log.InfoFormat("ProxyRoomMgr AutoBotWaitMs = {0} ({1}s)", AUTO_BOT_WAIT_MS, AUTO_BOT_WAIT_MS / 1000);
             m_thread = new Thread(RoomThread);
             return true;
         }
@@ -95,6 +96,7 @@ namespace Fighting.Server.Rooms
                         m_nextClearTick += CLEAR_ROOM_INTERVAL;
                         ClearRooms(start);
                         ClearAutoBotRooms();
+                        CheckAutoBotTimeouts(start);
                     }
                 }
                 catch (Exception ex)
@@ -217,7 +219,7 @@ namespace Fighting.Server.Rooms
                 }
                 if (!red.IsCrossZone)
                 {
-                    if (red.PickUpCount >= AUTO_BOT_WAIT_TICKS && CanRequestAutoBot(red))
+                    if (long_2 - red.WaitStartTick >= AUTO_BOT_WAIT_MS && CanRequestAutoBot(red))
                     {
                         RequestAutoBotUnsafe(red);
                     }
@@ -376,22 +378,38 @@ namespace Fighting.Server.Rooms
             Console.WriteLine("Call AutoBot No.{0}", red.NpcId);
         }
 
+        /// <summary>Triggers AutoBot matchmaking as soon as a waiting room hits AUTO_BOT_WAIT_MS (exact seconds, not quantized to PICK_UP_INTERVAL).</summary>
+        private static void CheckAutoBotTimeouts(long now)
+        {
+            if (AUTO_BOT_WAIT_MS <= 0)
+            {
+                return;
+            }
+            foreach (ProxyRoom red in GetWaitMatchRoomUnsafe())
+            {
+                if (!red.IsPlaying && CanRequestAutoBot(red) && now - red.WaitStartTick >= AUTO_BOT_WAIT_MS)
+                {
+                    RequestAutoBotUnsafe(red);
+                }
+            }
+        }
+
         /// <summary>With AutoBotWaitSeconds = 0, a room that starts searching gets its bot requested immediately.</summary>
         public static void RequestAutoBotIfNoWaitUnsafe(ProxyRoom room)
         {
-            if (AUTO_BOT_WAIT_TICKS == 0 && CanRequestAutoBot(room))
+            if (AUTO_BOT_WAIT_MS == 0 && CanRequestAutoBot(room))
             {
                 RequestAutoBotUnsafe(room);
             }
         }
 
-        private static int ReadAutoBotWaitTicks()
+        private static long ReadAutoBotWaitMs()
         {
             if (!int.TryParse(System.Configuration.ConfigurationManager.AppSettings["AutoBotWaitSeconds"], out int seconds))
             {
-                return 4;
+                return 15000L;
             }
-            return seconds <= 0 ? 0 : (seconds * 1000 + PICK_UP_INTERVAL - 1) / PICK_UP_INTERVAL;
+            return seconds <= 0 ? 0L : seconds * 1000L;
         }
 
         /// <summary>
