@@ -44,7 +44,9 @@ settings() {
       ;;
     Fighting.Service)
       add Port $FIGHT
-      [ -n "${DDTANK_AUTOBOT_WAIT_SECONDS:-}" ] && add AutoBotWaitSeconds "$DDTANK_AUTOBOT_WAIT_SECONDS"
+      if [ -n "${DDTANK_AUTOBOT_WAIT_SECONDS:-}" ]; then
+        add AutoBotWaitSeconds "$DDTANK_AUTOBOT_WAIT_SECONDS"
+      fi
       ;;
     Road.Service)
       add Port $GAME
