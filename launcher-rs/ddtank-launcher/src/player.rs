@@ -1,16 +1,17 @@
+use crate::audio::ResilientAudioBackend;
+use crate::cache::AssetCache;
 use crate::config::{LauncherConfig, QualityPreset, TransportMode};
 use crate::events::{LauncherEvent, PlayerRunnable};
 use crate::external::{LauncherExternalInterfaceProvider, LauncherFSCommandProvider};
 use crate::movie_view::MovieView;
 use crate::navigator::DdtankNavigatorBackend;
 use crate::portal::LaunchSession;
-use crate::socket::{SharedSocketStatus, SocketStatus};
+use crate::socket::{SharedSocketStatus, reset_socket_status};
 use crate::ui_backend::{LauncherUiBackend, default_vietnamese_font_chains};
 use ruffle_core::backend::navigator::OwnedFuture;
 use ruffle_core::config::Letterbox;
 use ruffle_core::font::DefaultFont;
 use ruffle_core::{LoadBehavior, Player, PlayerBuilder, PlayerEvent};
-use ruffle_frontend_utils::backends::audio::CpalAudioBackend;
 use ruffle_frontend_utils::backends::navigator::FutureSpawner;
 use ruffle_frontend_utils::backends::storage::DiskStorageBackend;
 use ruffle_frontend_utils::content::{ContentDescriptor, PlayingContent};
@@ -18,6 +19,7 @@ use ruffle_render::backend::ViewportDimensions;
 use ruffle_render_wgpu::backend::WgpuRenderBackend;
 use ruffle_render_wgpu::descriptors::Descriptors;
 use ruffle_video_software::backend::SoftwareVideoBackend;
+use std::any::Any;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -97,28 +99,21 @@ impl PlayerController {
         self.active.as_ref().map(|a| &a.session)
     }
 
+    #[expect(clippy::too_many_arguments)]
     pub fn start_session(
         &mut self,
         session: LaunchSession,
         transport_mode: TransportMode,
         volume: f32,
         quality: QualityPreset,
+        cache_enabled: bool,
         movie_view: MovieView,
         viewport: ViewportDimensions,
     ) -> anyhow::Result<()> {
         self.destroy();
 
         let player_id = NEXT_PLAYER_ID.fetch_add(1, Ordering::Relaxed);
-        let mut builder = PlayerBuilder::new();
-
-        match CpalAudioBackend::new(None) {
-            Ok(audio) => {
-                builder = builder.with_audio(audio);
-            }
-            Err(err) => {
-                tracing::warn!("Could not initialize audio device (continuing muted): {err}");
-            }
-        }
+        let mut builder = PlayerBuilder::new().with_audio(ResilientAudioBackend::new());
 
         let content_descriptor = ContentDescriptor {
             url: session.swf_url.clone(),
@@ -131,14 +126,28 @@ impl PlayerController {
             player_id,
         };
 
+        let asset_cache = if cache_enabled {
+            match AssetCache::new(LauncherConfig::cache_dir(), self.tokio_handle.clone()) {
+                Ok(cache) => Some(cache),
+                Err(err) => {
+                    tracing::warn!("Could not initialize /resource/ disk cache: {err}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         let navigator = DdtankNavigatorBackend::new(
             session.swf_url.clone(),
             session.portal_base_url.clone(),
+            session.session_cookie.clone(),
             future_spawner,
             content,
             transport_mode,
             self.socket_status.clone(),
             self.tokio_handle.clone(),
+            asset_cache,
         );
 
         let renderer = WgpuRenderBackend::new(self.descriptors.clone(), movie_view)
@@ -170,6 +179,7 @@ impl PlayerController {
             .with_notification_sender(notification_sender)
             .with_external_interface(Box::new(LauncherExternalInterfaceProvider {
                 page_url: page_url.clone(),
+                event_loop: Some(self.event_loop.clone()),
             }))
             .with_fs_commands(Box::new(LauncherFSCommandProvider {
                 event_loop: self.event_loop.clone(),
@@ -197,6 +207,7 @@ impl PlayerController {
 
         {
             let mut lock = player.lock().expect("Player lock available");
+            crate::crash::set_avm2_callstack(Some(lock.callstack()));
             lock.set_volume(volume.clamp(0.0, 1.0));
 
             let (sans, serif, mono) = default_vietnamese_font_chains();
@@ -223,17 +234,28 @@ impl PlayerController {
     }
 
     pub fn destroy(&mut self) {
+        crate::crash::set_avm2_callstack(None);
         self.active = None;
-        if let Ok(mut st) = self.socket_status.lock() {
-            *st = SocketStatus::Idle;
-        }
+        reset_socket_status(&self.socket_status);
         self.window.set_title("DDTank 4.1 — Ruffle Launcher");
     }
 
     pub fn get(&self) -> Option<MutexGuard<'_, Player>> {
-        self.active
-            .as_ref()
-            .map(|a| a.player.try_lock().expect("Player lock must be available"))
+        let active = self.active.as_ref()?;
+        match active.player.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                // On Windows, Win32 callbacks (WM_SIZE / WM_PAINT / focus) can re-enter
+                // the winit event handler while `Player` is mid-tick. Skip gracefully
+                // instead of panicking.
+                tracing::debug!("Skipping re-entrant Player access while lock is held");
+                None
+            }
+            Err(std::sync::TryLockError::Poisoned(err)) => {
+                tracing::error!("Player mutex poisoned; recovering inner guard");
+                Some(err.into_inner())
+            }
+        }
     }
 
     pub fn handle_event(&self, event: PlayerEvent) -> bool {
@@ -263,6 +285,25 @@ impl PlayerController {
         if let Some(mut player) = self.get() {
             player.set_quality(quality.to_ruffle());
         }
+    }
+
+    /// Automatically rebuilds the CPAL output stream if Windows unplugged/switched audio devices.
+    pub fn maybe_recover_audio(&self) {
+        if let Some(mut player) = self.get()
+            && let Some(audio) = <dyn Any>::downcast_mut::<ResilientAudioBackend>(player.audio_mut())
+        {
+            audio.maybe_recover();
+        }
+    }
+
+    /// Manually resets the CPAL output stream onto the current OS default audio device.
+    pub fn reset_audio(&self) -> bool {
+        if let Some(mut player) = self.get()
+            && let Some(audio) = <dyn Any>::downcast_mut::<ResilientAudioBackend>(player.audio_mut())
+        {
+            return audio.force_rebuild();
+        }
+        false
     }
 }
 
@@ -295,7 +336,10 @@ mod tests {
         let page_url = Url::parse("http://127.0.0.1:16200/playgame.aspx").unwrap();
         let player = PlayerBuilder::new()
             .with_movie(movie)
-            .with_external_interface(Box::new(LauncherExternalInterfaceProvider { page_url }))
+            .with_external_interface(Box::new(LauncherExternalInterfaceProvider {
+                page_url,
+                event_loop: None,
+            }))
             .with_autoplay(true)
             .build();
 

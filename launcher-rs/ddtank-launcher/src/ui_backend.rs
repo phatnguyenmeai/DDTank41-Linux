@@ -13,7 +13,7 @@ use std::sync::Arc;
 use url::Url;
 use winit::event_loop::EventLoopProxy;
 use winit::raw_window_handle::HasDisplayHandle;
-use winit::window::{Fullscreen, Window};
+use winit::window::Window;
 
 /// System Unicode font families ordered by Vietnamese diacritic coverage & legibility.
 const VIETNAMESE_SANS_CANDIDATES: &[&str] = &[
@@ -249,11 +249,12 @@ impl UiBackend for LauncherUiBackend {
     }
 
     fn set_fullscreen(&mut self, is_full: bool) -> Result<(), FullscreenError> {
-        self.window.set_fullscreen(if is_full {
-            Some(Fullscreen::Borderless(None))
+        let ev = if is_full {
+            LauncherEvent::EnterFullScreen
         } else {
-            None
-        });
+            LauncherEvent::ExitFullScreen
+        };
+        let _ = self.event_loop.send_event(ev);
         Ok(())
     }
 

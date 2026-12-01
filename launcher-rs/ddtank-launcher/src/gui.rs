@@ -1,7 +1,8 @@
+use crate::cache::{CacheDiskStats, scan_cache_dir};
 use crate::config::{LauncherConfig, QualityPreset, TransportMode};
 use crate::movie_view::TOOLBAR_HEIGHT;
 use crate::portal::LaunchSession;
-use crate::socket::{SharedSocketStatus, SocketStatus};
+use crate::socket::{SharedSocketStatus, SocketStatus, snapshot_socket_status};
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Stroke, Vec2};
 use ruffle_core::Player;
 
@@ -24,6 +25,8 @@ pub enum UiAction {
     },
     VolumeChanged(f32),
     QualityChanged(QualityPreset),
+    ResetAudio,
+    ClearCache,
     ToggleFullscreen,
     ReloadGame,
     Logout,
@@ -43,10 +46,12 @@ pub struct LauncherUiState {
     pub busy: bool,
     pub notice: Option<(NoticeKind, String)>,
     pub show_debug_ui: bool,
+    pub cache_stats: CacheDiskStats,
 }
 
 impl LauncherUiState {
     pub fn new(config: LauncherConfig, initial_password: String, show_debug_ui: bool) -> Self {
+        let cache_stats = scan_cache_dir(&LauncherConfig::cache_dir());
         Self {
             config,
             password: initial_password,
@@ -54,7 +59,12 @@ impl LauncherUiState {
             busy: false,
             notice: None,
             show_debug_ui,
+            cache_stats,
         }
+    }
+
+    pub fn refresh_cache_stats(&mut self) {
+        self.cache_stats = scan_cache_dir(&LauncherConfig::cache_dir());
     }
 
     pub fn set_notice(&mut self, kind: NoticeKind, msg: impl Into<String>) {
@@ -129,10 +139,7 @@ impl LauncherUiState {
                     }
 
                     ui.separator();
-                    let status = socket_status
-                        .lock()
-                        .map(|g| g.clone())
-                        .unwrap_or(SocketStatus::Idle);
+                    let status = snapshot_socket_status(socket_status);
                     let (dot_color, label) = match &status {
                         SocketStatus::ConnectedTcp { endpoint } => (
                             Color32::from_rgb(76, 217, 100),
@@ -195,6 +202,14 @@ impl LauncherUiState {
                             }
                             self.config.save();
                             actions.push(UiAction::VolumeChanged(self.config.effective_volume()));
+                        }
+
+                        if ui
+                            .button("🔄")
+                            .on_hover_text("Reset thiết bị âm thanh (dùng khi rút/cắm tai nghe hoặc Bluetooth)")
+                            .clicked()
+                        {
+                            actions.push(UiAction::ResetAudio);
                         }
 
                         let mute_btn = if self.config.muted || self.config.volume <= 0.001 {
@@ -402,9 +417,38 @@ impl LauncherUiState {
                             });
                     }
 
-                    // Advanced: Direct Loading.swf URL
+                    // Advanced: Direct Loading.swf URL, Cache & Logs
                     ui.add_space(4.0);
-                    ui.collapsing("Nâng cao: Mở trực tiếp URL Loading.swf", |ui| {
+                    ui.collapsing("Nâng cao: Cache tài nguyên, SWF trực tiếp & Log", |ui| {
+                        ui.horizontal(|ui| {
+                            if ui
+                                .checkbox(
+                                    &mut self.config.cache_enabled,
+                                    "Cache tài nguyên /resource/ trên đĩa (tải nhanh hơn)",
+                                )
+                                .changed()
+                            {
+                                self.config.save();
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("Dung lượng cache: {}", self.cache_stats.format_human()))
+                                    .size(11.5)
+                                    .color(Color32::from_rgb(165, 178, 200)),
+                            );
+                            if ui.button("Xóa cache").clicked() {
+                                actions.push(UiAction::ClearCache);
+                            }
+                        });
+                        ui.label(
+                            RichText::new(format!("Thư mục log: {}", crate::crash::log_dir().display()))
+                                .size(11.0)
+                                .color(Color32::from_rgb(135, 148, 170)),
+                        );
+
+                        ui.separator();
+                        ui.label(RichText::new("Mở trực tiếp URL Loading.swf:").size(12.0));
                         ui.add(
                             egui::TextEdit::singleline(&mut self.direct_swf_url)
                                 .desired_width(f32::INFINITY)

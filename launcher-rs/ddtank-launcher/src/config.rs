@@ -33,6 +33,18 @@ impl TransportMode {
     }
 }
 
+/// Graphics API preference for `wgpu`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphicsBackendPref {
+    /// Prefers DX12 on Windows, Metal on macOS, Vulkan on Linux (with automatic fallback).
+    #[default]
+    Auto,
+    Dx12,
+    Vulkan,
+    Gl,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QualityPreset {
@@ -73,6 +85,10 @@ pub struct SavedServer {
     pub url: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherConfig {
     pub server_url: String,
@@ -82,6 +98,8 @@ pub struct LauncherConfig {
     pub volume: f32,
     pub muted: bool,
     pub quality: QualityPreset,
+    #[serde(default = "default_true")]
+    pub cache_enabled: bool,
 }
 
 impl Default for LauncherConfig {
@@ -103,6 +121,7 @@ impl Default for LauncherConfig {
             volume: 0.8,
             muted: false,
             quality: QualityPreset::High,
+            cache_enabled: true,
         }
     }
 }
@@ -120,6 +139,13 @@ impl LauncherConfig {
             .unwrap_or_else(|| PathBuf::from("."))
             .join("ddtank-launcher")
             .join("shared_objects")
+    }
+
+    pub fn cache_dir() -> PathBuf {
+        dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("ddtank-launcher")
+            .join("cache")
     }
 
     pub fn load() -> Self {

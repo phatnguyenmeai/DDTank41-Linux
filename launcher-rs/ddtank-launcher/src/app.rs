@@ -1,4 +1,4 @@
-use crate::config::{LauncherConfig, TransportMode};
+use crate::config::{GraphicsBackendPref, LauncherConfig, TransportMode};
 use crate::events::LauncherEvent;
 use crate::gui::{LauncherUiState, NoticeKind, UiAction};
 use crate::input::{winit_input_to_ruffle_key_descriptor, winit_to_ruffle_text_control};
@@ -30,6 +30,9 @@ use winit::window::{Fullscreen, ImePurpose as WinitImePurpose, Window, WindowAtt
 const DEFAULT_STAGE_WIDTH: u32 = 1000;
 const DEFAULT_STAGE_HEIGHT: u32 = 600;
 
+/// Cap single-frame delta to avoid huge catch-up spikes after minimize / sleep / Alt-Tab.
+const MAX_TICK_DT: Duration = Duration::from_millis(250);
+
 /// Startup options passed from CLI flags.
 #[derive(Debug, Clone)]
 pub struct StartupOptions {
@@ -39,6 +42,7 @@ pub struct StartupOptions {
     pub direct_swf_url: Option<String>,
     pub start_fullscreen: bool,
     pub show_debug_ui: bool,
+    pub graphics: GraphicsBackendPref,
 }
 
 struct WindowHost {
@@ -65,6 +69,7 @@ struct WindowHost {
     next_frame_time: Option<Instant>,
     last_gui_render: Instant,
     repaint_after: Duration,
+    last_credentials: Option<(String, String, String)>,
 }
 
 impl WindowHost {
@@ -75,7 +80,7 @@ impl WindowHost {
         event_loop_proxy: EventLoopProxy<LauncherEvent>,
         tokio_handle: tokio::runtime::Handle,
     ) -> anyhow::Result<Self> {
-        let (instance, backend) = select_wgpu_backend(&window)?;
+        let (instance, backend) = select_wgpu_backend(&window, startup.graphics)?;
         let surface = instance.create_surface(window.clone())?;
         let (adapter, device, queue) = futures::executor::block_on(request_adapter_and_device(
             backend,
@@ -85,13 +90,25 @@ impl WindowHost {
         ))
         .map_err(|e| anyhow!("Failed to request GPU adapter/device: {e}"))?;
 
+        // Prevent non-fatal wgpu validation/transient GPU errors from panicking the launcher.
+        device.on_uncaptured_error(Arc::new(|err| {
+            tracing::error!("wgpu uncaptured GPU error: {err}");
+        }));
+        device.set_device_lost_callback(|reason, msg| {
+            tracing::error!("wgpu device lost ({reason:?}): {msg}");
+        });
+
         let adapter_info = adapter.get_info();
-        tracing::info!(
-            "Using graphics backend {:?} on {} ({:?})",
+        let render_summary = format!(
+            "{:?} on {} ({:?}, driver: {} {})",
             adapter_info.backend,
             adapter_info.name,
-            adapter_info.device_type
+            adapter_info.device_type,
+            adapter_info.driver,
+            adapter_info.driver_info
         );
+        tracing::info!("Using graphics backend {render_summary}");
+        crate::crash::set_render_info(render_summary);
 
         let supported_formats = surface.get_capabilities(&adapter).formats;
         let preferred_formats = [
@@ -200,6 +217,7 @@ impl WindowHost {
             next_frame_time: None,
             last_gui_render: Instant::now(),
             repaint_after: Duration::ZERO,
+            last_credentials: None,
         };
 
         if let Some(swf_url) = startup.direct_swf_url {
@@ -221,22 +239,31 @@ impl WindowHost {
         self.player.is_active() && self.window.fullscreen().is_none()
     }
 
-    fn toolbar_height_px(&self) -> f64 {
-        if self.has_toolbar() {
+    fn toolbar_height_px_for(&self, active: bool) -> f64 {
+        if active && self.window.fullscreen().is_none() {
             TOOLBAR_HEIGHT as f64 * self.window.scale_factor()
         } else {
             0.0
         }
     }
 
-    fn movie_viewport(&self) -> ViewportDimensions {
+    fn toolbar_height_px(&self) -> f64 {
+        self.toolbar_height_px_for(self.player.is_active())
+    }
+
+    fn movie_viewport_for(&self, active: bool) -> ViewportDimensions {
+        let max_dim = self.descriptors.limits.max_texture_dimension_2d.max(1);
         let scale_factor = self.window.scale_factor();
-        let offset = self.toolbar_height_px() as u32;
+        let offset = self.toolbar_height_px_for(active) as u32;
         ViewportDimensions {
-            width: self.size.width.max(1),
-            height: self.size.height.saturating_sub(offset).max(1),
+            width: self.size.width.clamp(1, max_dim),
+            height: self.size.height.saturating_sub(offset).clamp(1, max_dim),
             scale_factor,
         }
+    }
+
+    fn movie_viewport(&self) -> ViewportDimensions {
+        self.movie_viewport_for(self.player.is_active())
     }
 
     fn window_to_movie_position(&self, pos: PhysicalPosition<f64>) -> (f64, f64) {
@@ -251,14 +278,15 @@ impl WindowHost {
         if self.size.width == 0 || self.size.height == 0 {
             return;
         }
+        let max_dim = self.descriptors.limits.max_texture_dimension_2d.max(1);
         self.surface.configure(
             &self.descriptors.device,
             &wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: self.surface_format,
                 color_space: wgpu::SurfaceColorSpace::Auto,
-                width: self.size.width,
-                height: self.size.height,
+                width: self.size.width.clamp(1, max_dim),
+                height: self.size.height.clamp(1, max_dim),
                 present_mode: Default::default(),
                 desired_maximum_frame_latency: 2,
                 alpha_mode: Default::default(),
@@ -271,6 +299,8 @@ impl WindowHost {
             self.size.height,
             self.window.scale_factor(),
         );
+        // Reclaim replaced swapchain/render target allocations promptly during resize drags.
+        let _ = self.descriptors.device.poll(wgpu::PollType::Poll);
     }
 
     fn sync_player_viewport(&self) {
@@ -287,7 +317,8 @@ impl WindowHost {
     }
 
     fn launch_session(&mut self, session: LaunchSession) {
-        let viewport = self.movie_viewport();
+        // Compute viewport assuming toolbar will be active so MovieView starts at exact 1000x600.
+        let viewport = self.movie_viewport_for(true);
         let movie_view = MovieView::new(
             self.movie_view_renderer.clone(),
             &self.descriptors.device,
@@ -299,6 +330,7 @@ impl WindowHost {
             self.ui_state.config.transport,
             self.ui_state.config.effective_volume(),
             self.ui_state.config.quality,
+            self.ui_state.config.cache_enabled,
             movie_view,
             viewport,
         ) {
@@ -318,6 +350,7 @@ impl WindowHost {
 
     fn launch_direct_swf(&mut self, swf_url: &str, transport: TransportMode) {
         self.ui_state.config.transport = transport;
+        self.last_credentials = None;
         match PortalClient::direct_swf_session(swf_url) {
             Ok(session) => self.launch_session(session),
             Err(err) => self.ui_state.set_notice(NoticeKind::Error, err.to_string()),
@@ -325,6 +358,7 @@ impl WindowHost {
     }
 
     fn trigger_login(&mut self, server_url: String, username: String, password: String) {
+        self.last_credentials = Some((server_url.clone(), username.clone(), password.clone()));
         self.ui_state.busy = true;
         self.ui_state
             .set_notice(NoticeKind::Info, format!("Đang đăng nhập vào {server_url}..."));
@@ -409,11 +443,37 @@ impl WindowHost {
                 UiAction::QualityChanged(quality) => {
                     self.player.set_quality(quality);
                 }
+                UiAction::ResetAudio => {
+                    let ok = self.player.reset_audio();
+                    tracing::info!("Manual audio device reset: ok={ok}");
+                }
+                UiAction::ClearCache => {
+                    match crate::cache::clear_cache_dir(&LauncherConfig::cache_dir()) {
+                        Ok(()) => {
+                            self.ui_state.refresh_cache_stats();
+                            self.ui_state.set_notice(
+                                NoticeKind::Success,
+                                "Đã xóa cache tài nguyên /resource/.",
+                            );
+                        }
+                        Err(err) => {
+                            self.ui_state.set_notice(
+                                NoticeKind::Error,
+                                format!("Không thể xóa cache: {err}"),
+                            );
+                        }
+                    }
+                }
                 UiAction::ToggleFullscreen => {
                     self.toggle_fullscreen();
                 }
                 UiAction::ReloadGame => {
-                    if let Some(sess) = self.player.session().cloned() {
+                    if let Some((server_url, username, password)) = self.last_credentials.clone() {
+                        // Mint a fresh one-time key from Tank.Web instead of reusing a consumed key.
+                        self.player.destroy();
+                        self.next_frame_time = None;
+                        self.trigger_login(server_url, username, password);
+                    } else if let Some(sess) = self.player.session().cloned() {
                         self.launch_session(sess);
                     }
                 }
@@ -423,6 +483,7 @@ impl WindowHost {
                     if self.window.fullscreen().is_some() {
                         self.window.set_fullscreen(None);
                     }
+                    self.ui_state.refresh_cache_stats();
                     self.sync_player_viewport();
                     self.window.request_redraw();
                 }
@@ -445,8 +506,8 @@ impl WindowHost {
                             ruffle_core::events::ImePurpose::Password => WinitImePurpose::Password,
                         });
                         self.window.set_ime_cursor_area(
-                            self.movie_to_window_position(cursor_area.x, cursor_area.y),
-                            PhysicalSize::new(cursor_area.width, cursor_area.height),
+                            self.movie_to_window_position(cursor_area.x.max(0.0), cursor_area.y.max(0.0)),
+                            PhysicalSize::new(cursor_area.width.max(0.0), cursor_area.height.max(0.0)),
                         );
                     }
                     ImeNotification::ImePurposeUpdated(purpose) => {
@@ -457,8 +518,8 @@ impl WindowHost {
                     }
                     ImeNotification::ImeCursorAreaUpdated(area) => {
                         self.window.set_ime_cursor_area(
-                            self.movie_to_window_position(area.x, area.y),
-                            PhysicalSize::new(area.width, area.height),
+                            self.movie_to_window_position(area.x.max(0.0), area.y.max(0.0)),
+                            PhysicalSize::new(area.width.max(0.0), area.height.max(0.0)),
                         );
                     }
                     ImeNotification::ImeNotReady => {
@@ -521,7 +582,19 @@ impl WindowHost {
             }
             LauncherEvent::SwfLoadFailed(msg) => {
                 self.player.destroy();
+                self.next_frame_time = None;
                 self.ui_state.set_notice(NoticeKind::Error, msg);
+                self.window.request_redraw();
+            }
+            LauncherEvent::GameDisconnected(reason) => {
+                self.player.destroy();
+                self.next_frame_time = None;
+                if self.window.fullscreen().is_some() {
+                    self.window.set_fullscreen(None);
+                }
+                self.ui_state.busy = false;
+                self.ui_state.set_notice(NoticeKind::Error, reason);
+                self.sync_player_viewport();
                 self.window.request_redraw();
             }
         }
@@ -529,18 +602,26 @@ impl WindowHost {
 
     fn handle_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         if matches!(event, WindowEvent::RedrawRequested) {
-            if !self.minimized && !self.occluded {
+            if !self.minimized && !self.occluded && self.size.width > 0 && self.size.height > 0 {
                 self.render();
             }
             return;
         }
 
         if let WindowEvent::Resized(size) = &event {
-            self.minimized = size.width == 0 && size.height == 0;
-            if !self.minimized {
+            self.minimized = size.width == 0 || size.height == 0;
+            if !self.minimized && *size != self.size {
                 self.size = *size;
                 self.reconfigure_surface();
                 self.sync_player_viewport();
+            }
+        }
+
+        if let WindowEvent::ScaleFactorChanged { .. } = &event {
+            if !self.minimized {
+                self.reconfigure_surface();
+                self.sync_player_viewport();
+                self.window.request_redraw();
             }
         }
 
@@ -732,11 +813,12 @@ impl WindowHost {
     }
 
     fn render_movie_if_needed(&self) {
+        if self.minimized || self.occluded {
+            return;
+        }
         let mut player = self.player.get();
         let needs_render = player.as_ref().is_some_and(|p| p.needs_render());
         if needs_render
-            && !self.minimized
-            && !self.occluded
             && let Some(p) = player.as_deref_mut()
         {
             p.render();
@@ -751,13 +833,15 @@ impl WindowHost {
         self.flush_mouse_move();
 
         if self.player.is_active() {
+            self.player.maybe_recover_audio();
             let now = Instant::now();
-            let dt = FloatDuration::from_std(now.duration_since(self.last_tick));
-            if dt.as_millis() > 0.0 {
+            let raw_dt = now.duration_since(self.last_tick);
+            if !raw_dt.is_zero() {
                 self.last_tick = now;
+                let clamped_dt = FloatDuration::from_std(raw_dt.min(MAX_TICK_DT));
                 self.next_frame_time = self.player.get().map(|mut p| {
-                    p.tick(dt);
-                    now + p.time_til_next_frame()
+                    p.tick(clamped_dt);
+                    now + p.time_til_next_frame().max(Duration::from_millis(1))
                 });
             }
         }
@@ -772,6 +856,10 @@ impl WindowHost {
     }
 
     fn render(&mut self) {
+        if self.size.width == 0 || self.size.height == 0 {
+            return;
+        }
+
         let surface_texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(tex)
             | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
@@ -782,7 +870,8 @@ impl WindowHost {
             wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded => return,
             wgpu::CurrentSurfaceTexture::Validation => {
-                tracing::error!("wgpu surface validation error");
+                tracing::error!("wgpu surface validation error; reconfiguring surface");
+                self.reconfigure_surface();
                 return;
             }
         };
@@ -900,6 +989,9 @@ impl WindowHost {
         self.window.pre_present_notify();
         self.descriptors.queue.present(surface_texture);
 
+        // Promptly reclaim completed GPU staging buffers & destroyed textures.
+        let _ = self.descriptors.device.poll(wgpu::PollType::Poll);
+
         if !actions.is_empty() {
             self.process_ui_actions(actions);
         }
@@ -908,7 +1000,7 @@ impl WindowHost {
 
 pub struct LauncherApp {
     host: Option<WindowHost>,
-    runtime: tokio::runtime::Runtime,
+    runtime: Option<tokio::runtime::Runtime>,
     event_loop_proxy: EventLoopProxy<LauncherEvent>,
     startup: Option<StartupOptions>,
     font_database: fontdb::Database,
@@ -927,7 +1019,7 @@ impl LauncherApp {
 
         let mut app = Self {
             host: None,
-            runtime,
+            runtime: Some(runtime),
             event_loop_proxy,
             startup: Some(startup),
             font_database,
@@ -940,7 +1032,10 @@ impl LauncherApp {
 
 impl ApplicationHandler<LauncherEvent> for LauncherApp {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
-        let _guard = self.runtime.enter();
+        let Some(runtime) = self.runtime.as_ref() else {
+            return;
+        };
+        let _guard = runtime.enter();
         if cause == StartCause::Init && self.host.is_none() {
             let initial_size = LogicalSize::new(
                 DEFAULT_STAGE_WIDTH,
@@ -963,7 +1058,7 @@ impl ApplicationHandler<LauncherEvent> for LauncherApp {
                 self.font_database.clone(),
                 startup,
                 self.event_loop_proxy.clone(),
-                self.runtime.handle().clone(),
+                runtime.handle().clone(),
             )
             .expect("Failed to initialize GPU / GUI host");
 
@@ -974,7 +1069,7 @@ impl ApplicationHandler<LauncherEvent> for LauncherApp {
     fn resumed(&mut self, _event_loop: &ActiveEventLoop) {}
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: LauncherEvent) {
-        let _guard = self.runtime.enter();
+        let _guard = self.runtime.as_ref().map(|r| r.enter());
         if let Some(host) = &mut self.host {
             host.handle_user_event(event_loop, event);
         }
@@ -986,33 +1081,58 @@ impl ApplicationHandler<LauncherEvent> for LauncherApp {
         _window_id: WindowId,
         event: WindowEvent,
     ) {
-        let _guard = self.runtime.enter();
+        let _guard = self.runtime.as_ref().map(|r| r.enter());
         if let Some(host) = &mut self.host {
             host.handle_window_event(event_loop, event);
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let _guard = self.runtime.enter();
+        let _guard = self.runtime.as_ref().map(|r| r.enter());
         if let Some(host) = &mut self.host {
             host.about_to_wait(event_loop);
         }
     }
-}
 
-fn select_wgpu_backend(window: &Arc<Window>) -> anyhow::Result<(wgpu::Instance, wgpu::Backends)> {
-    let preferred = wgpu::Backends::PRIMARY;
-    for backend in preferred.iter() {
-        let instance = create_wgpu_instance(
-            backend,
-            wgpu::BackendOptions::default(),
-            Some(Box::new(window.clone())),
-        );
-        if !futures::executor::block_on(instance.enumerate_adapters(backend)).is_empty() {
-            return Ok((instance, backend));
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        {
+            let _guard = self.runtime.as_ref().map(|r| r.enter());
+            let _ = self.host.take();
+        }
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_timeout(Duration::from_secs(1));
         }
     }
-    for backend in wgpu::Backends::all() - preferred {
+}
+
+fn select_wgpu_backend(
+    window: &Arc<Window>,
+    pref: GraphicsBackendPref,
+) -> anyhow::Result<(wgpu::Instance, wgpu::Backends)> {
+    // On Windows, prefer DX12 over Vulkan by default: Windows Vulkan layers
+    // (Optimus/OBS/screen-recorder hooks) frequently cause mid-session TDR/device-lost
+    // crashes, whereas DX12 is the native Windows driver path.
+    let order: &[wgpu::Backends] = match pref {
+        GraphicsBackendPref::Dx12 => &[wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL],
+        GraphicsBackendPref::Vulkan => &[wgpu::Backends::VULKAN, wgpu::Backends::DX12, wgpu::Backends::GL],
+        GraphicsBackendPref::Gl => &[wgpu::Backends::GL, wgpu::Backends::DX12, wgpu::Backends::VULKAN],
+        GraphicsBackendPref::Auto => {
+            #[cfg(target_os = "windows")]
+            {
+                &[wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL]
+            }
+            #[cfg(target_os = "macos")]
+            {
+                &[wgpu::Backends::METAL, wgpu::Backends::VULKAN, wgpu::Backends::GL]
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            {
+                &[wgpu::Backends::VULKAN, wgpu::Backends::GL]
+            }
+        }
+    };
+
+    for &backend in order {
         let instance = create_wgpu_instance(
             backend,
             wgpu::BackendOptions::default(),

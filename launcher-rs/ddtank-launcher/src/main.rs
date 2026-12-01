@@ -1,5 +1,8 @@
 mod app;
+mod audio;
+mod cache;
 mod config;
+mod crash;
 mod events;
 mod external;
 mod gui;
@@ -12,9 +15,8 @@ mod socket;
 mod ui_backend;
 
 use crate::app::{LauncherApp, StartupOptions};
-use crate::config::{LauncherConfig, TransportMode};
+use crate::config::{GraphicsBackendPref, LauncherConfig, TransportMode};
 use clap::Parser;
-use tracing_subscriber::EnvFilter;
 
 /// Native Rust desktop launcher for DDTank 4.1 (Gunny) embedding `ruffle_core`.
 #[derive(Debug, Parser)]
@@ -44,9 +46,17 @@ struct Cli {
     #[arg(long, value_enum)]
     transport: Option<TransportMode>,
 
+    /// Graphics backend preference: auto (DX12 on Windows, Vulkan on Linux), dx12, vulkan, or gl.
+    #[arg(long, value_enum, default_value_t = GraphicsBackendPref::Auto)]
+    graphics: GraphicsBackendPref,
+
     /// Initial master volume (0-100).
     #[arg(long)]
     volume: Option<u8>,
+
+    /// Disable the persistent on-disk `/resource/` HTTP asset cache for this session.
+    #[arg(long)]
+    no_cache: bool,
 
     /// Start in borderless fullscreen mode.
     #[arg(long)]
@@ -58,18 +68,15 @@ struct Cli {
 }
 
 fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+
     // Install rustls ring crypto provider once for both reqwest (ruffle_frontend_utils + portal)
     // and tokio-tungstenite WebSocket TLS connections.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,wgpu=warn,naga=warn")),
-        )
-        .init();
+    crash::init_logging();
+    crash::install_panic_hook();
 
-    let cli = Cli::parse();
     let mut config = LauncherConfig::load();
 
     if let Some(server) = cli.server {
@@ -85,6 +92,9 @@ fn main() -> anyhow::Result<()> {
         config.volume = (vol.min(100) as f32) / 100.0;
         config.muted = vol == 0;
     }
+    if cli.no_cache {
+        config.cache_enabled = false;
+    }
 
     let startup = StartupOptions {
         config,
@@ -93,6 +103,7 @@ fn main() -> anyhow::Result<()> {
         direct_swf_url: cli.swf_url,
         start_fullscreen: cli.fullscreen,
         show_debug_ui: cli.debug_ui,
+        graphics: cli.graphics,
     };
 
     LauncherApp::run(startup)

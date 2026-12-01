@@ -21,6 +21,8 @@ pub struct LaunchSession {
     pub key: String,
     pub swf_url: Url,
     pub flashvars: Vec<(String, String)>,
+    /// Optional `ASP.NET_SessionId=...` cookie captured during portal login.
+    pub session_cookie: Option<String>,
 }
 
 /// HTTP portal client talking to `Tank.Web` (port 16200 / HTTPS domain) without requiring any server changes.
@@ -93,13 +95,31 @@ impl PortalClient {
             .join("checkuser.ashx")
             .map_err(|e| PortalError::InvalidUrl(e.to_string()))?;
         let password_md5 = format!("{:x}", md5::compute(password.as_bytes()));
-        let check_resp = self
+        let check_response = self
             .http
             .post(check_url)
             .form(&[("username", username), ("password", password_md5.as_str())])
             .send()
             .await
-            .map_err(|e| PortalError::Http(e.to_string()))?
+            .map_err(|e| PortalError::Http(e.to_string()))?;
+
+        let session_cookie = check_response
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .filter_map(|s| s.split(';').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let session_cookie = if session_cookie.is_empty() {
+            None
+        } else {
+            Some(session_cookie)
+        };
+
+        let check_resp = check_response
             .text()
             .await
             .map_err(|e| PortalError::Http(e.to_string()))?;
@@ -173,6 +193,7 @@ impl PortalClient {
             key,
             swf_url,
             flashvars: vec![("editby".to_string(), String::new())],
+            session_cookie,
         })
     }
 
@@ -211,6 +232,7 @@ impl PortalClient {
             key,
             swf_url,
             flashvars: vec![("editby".to_string(), String::new())],
+            session_cookie: None,
         })
     }
 }
@@ -267,6 +289,10 @@ mod tests {
         let session = portal.login("gunner", "secret").await.unwrap();
         assert_eq!(session.username, "gunner");
         assert_eq!(session.key, "KEY99");
+        assert_eq!(
+            session.session_cookie.as_deref(),
+            Some("ASP.NET_SessionId=test123")
+        );
         assert_eq!(
             session.swf_url.as_str(),
             format!(

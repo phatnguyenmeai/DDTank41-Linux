@@ -2,6 +2,7 @@ use crate::config::TransportMode;
 use async_channel::{Receiver, Sender, TryRecvError};
 use futures::{SinkExt, StreamExt};
 use ruffle_core::socket::{ConnectionState, SocketAction, SocketHandle};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -11,6 +12,11 @@ use url::Url;
 
 /// Short timeout used when probing direct TCP in `TransportMode::Auto` before falling back to WebSocket.
 const AUTO_TCP_PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// Periodic WebSocket Ping interval to keep NAT / reverse-proxy (nginx, Cloudflare) connections alive.
+const WS_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
+
+static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Live socket status shown in the launcher toolbar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,15 +40,47 @@ impl SocketStatus {
     }
 }
 
-pub type SharedSocketStatus = Arc<Mutex<SocketStatus>>;
-
-pub fn new_shared_socket_status() -> SharedSocketStatus {
-    Arc::new(Mutex::new(SocketStatus::Idle))
+#[derive(Debug, Clone)]
+pub struct SocketStatusState {
+    pub active_conn_id: u64,
+    pub status: SocketStatus,
 }
 
-fn set_status(status: &SharedSocketStatus, next: SocketStatus) {
+pub type SharedSocketStatus = Arc<Mutex<SocketStatusState>>;
+
+pub fn new_shared_socket_status() -> SharedSocketStatus {
+    Arc::new(Mutex::new(SocketStatusState {
+        active_conn_id: 0,
+        status: SocketStatus::Idle,
+    }))
+}
+
+pub fn reset_socket_status(status: &SharedSocketStatus) {
     if let Ok(mut guard) = status.lock() {
-        *guard = next;
+        guard.active_conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+        guard.status = SocketStatus::Idle;
+    }
+}
+
+pub fn snapshot_socket_status(status: &SharedSocketStatus) -> SocketStatus {
+    status
+        .lock()
+        .map(|g| g.status.clone())
+        .unwrap_or(SocketStatus::Idle)
+}
+
+fn claim_status(status: &SharedSocketStatus, conn_id: u64, next: SocketStatus) {
+    if let Ok(mut guard) = status.lock() {
+        guard.active_conn_id = conn_id;
+        guard.status = next;
+    }
+}
+
+fn update_status_if_current(status: &SharedSocketStatus, conn_id: u64, next: SocketStatus) {
+    if let Ok(mut guard) = status.lock()
+        && guard.active_conn_id == conn_id
+    {
+        guard.status = next;
     }
 }
 
@@ -157,6 +195,7 @@ pub async fn run_game_socket(
     sender: Sender<SocketAction>,
     status: SharedSocketStatus,
 ) {
+    let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
     let tcp_host = resolve_tcp_host(&swf_host, &portal_base_url);
     let effective_timeout = if timeout.is_zero() {
         Duration::from_secs(10)
@@ -164,8 +203,9 @@ pub async fn run_game_socket(
         timeout
     };
 
-    set_status(
+    claim_status(
         &status,
+        conn_id,
         SocketStatus::Connecting {
             target: format!("{tcp_host}:{port} ({})", mode.short_label()),
         },
@@ -195,13 +235,13 @@ pub async fn run_game_socket(
         Ok(t) => t,
         Err(ConnectFailure::TimedOut(msg)) => {
             tracing::warn!("Socket connect timed out: {msg}");
-            set_status(&status, SocketStatus::Error { message: msg });
+            update_status_if_current(&status, conn_id, SocketStatus::Error { message: msg });
             let _ = send_action(&sender, SocketAction::Connect(handle, ConnectionState::TimedOut)).await;
             return;
         }
         Err(ConnectFailure::Failed(msg)) => {
             tracing::warn!("Socket connect failed: {msg}");
-            set_status(&status, SocketStatus::Error { message: msg });
+            update_status_if_current(&status, conn_id, SocketStatus::Error { message: msg });
             let _ = send_action(&sender, SocketAction::Connect(handle, ConnectionState::Failed)).await;
             return;
         }
@@ -210,8 +250,9 @@ pub async fn run_game_socket(
     match transport {
         EstablishedTransport::Tcp { stream, endpoint } => {
             tracing::info!("Game socket connected via direct TCP: {endpoint}");
-            set_status(
+            update_status_if_current(
                 &status,
+                conn_id,
                 SocketStatus::ConnectedTcp {
                     endpoint: endpoint.clone(),
                 },
@@ -226,8 +267,9 @@ pub async fn run_game_socket(
         }
         EstablishedTransport::WebSocket { stream, endpoint } => {
             tracing::info!("Game socket connected via WebSocket proxy: {endpoint}");
-            set_status(
+            update_status_if_current(
                 &status,
+                conn_id,
                 SocketStatus::ConnectedWebSocket {
                     endpoint: endpoint.clone(),
                 },
@@ -242,7 +284,7 @@ pub async fn run_game_socket(
         }
     }
 
-    set_status(&status, SocketStatus::Idle);
+    update_status_if_current(&status, conn_id, SocketStatus::Idle);
 }
 
 async fn pump_tcp(
@@ -310,8 +352,20 @@ async fn pump_websocket(
     receiver: Receiver<Vec<u8>>,
     sender: Sender<SocketAction>,
 ) {
+    let mut keepalive = tokio::time::interval(WS_KEEPALIVE_INTERVAL);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Skip the immediate first tick at t=0.
+    keepalive.tick().await;
+
     loop {
         tokio::select! {
+            _ = keepalive.tick() => {
+                if let Err(err) = ws.send(Message::Ping(Vec::new().into())).await {
+                    tracing::debug!("WebSocket keepalive ping failed: {err}");
+                    let _ = send_action(&sender, SocketAction::Close(handle)).await;
+                    break;
+                }
+            }
             incoming = ws.next() => {
                 match incoming {
                     Some(Ok(Message::Binary(bytes))) => {
@@ -430,7 +484,7 @@ mod tests {
             other => panic!("expected Connected, got {other:?}"),
         }
         assert!(matches!(
-            *status.lock().unwrap(),
+            snapshot_socket_status(&status),
             SocketStatus::ConnectedTcp { .. }
         ));
 
@@ -502,7 +556,7 @@ mod tests {
             other => panic!("expected Connected via WS fallback, got {other:?}"),
         }
         assert!(matches!(
-            *status.lock().unwrap(),
+            snapshot_socket_status(&status),
             SocketStatus::ConnectedWebSocket { .. }
         ));
 

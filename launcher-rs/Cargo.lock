@@ -1028,7 +1028,9 @@ dependencies = [
  "async-channel",
  "async-task",
  "bytemuck",
+ "chrono",
  "clap",
+ "cpal",
  "dirs",
  "egui",
  "egui-wgpu",
@@ -1058,6 +1060,7 @@ dependencies = [
  "urlencoding",
  "webbrowser",
  "wgpu",
+ "windows-sys 0.61.2",
  "winit",
 ]
 

@@ -36,4 +36,6 @@ pub enum LauncherEvent {
     ExitRequested,
     /// Root SWF download failed inside Ruffle.
     SwfLoadFailed(String),
+    /// The SWF requested returning to login (e.g. server disconnect / duplicate login / `game_interruption`).
+    GameDisconnected(String),
 }
