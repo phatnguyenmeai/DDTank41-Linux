@@ -115,6 +115,8 @@ pub enum NetCommand {
         pic: String,
         male: bool,
     },
+    LoadMapThumb(i32),
+    LoadNpcSprite(String),
     BattleDirection(i32),
     BattleMove {
         x: i32,
@@ -163,6 +165,14 @@ pub enum NetEvent {
     },
     ItemIconLoaded {
         template_id: i32,
+        bitmap: RgbaBitmap,
+    },
+    MapThumbLoaded {
+        map_id: i32,
+        bitmap: RgbaBitmap,
+    },
+    NpcSpriteLoaded {
+        model_id: String,
         bitmap: RgbaBitmap,
     },
     HallBgLoaded(RgbaBitmap),
@@ -368,6 +378,38 @@ impl NetWorker {
                                                         template_id,
                                                         bitmap,
                                                     });
+                                                }
+                                            }
+                                        }
+                                        Some(NetCommand::LoadMapThumb(map_id)) => {
+                                            if let Some(p_ref) = portal.as_ref() {
+                                                let http = reqwest::Client::new();
+                                                let rel = format!("resource/image/map/{map_id}/samll_map.png");
+                                                let cache = PathBuf::from(format!("cache/maps/{map_id}/samll_map.png"));
+                                                if let Some(bitmap) =
+                                                    fetch_cached_image(&http, p_ref.base_url(), &rel, &cache).await
+                                                {
+                                                    send(NetEvent::MapThumbLoaded { map_id, bitmap });
+                                                }
+                                            }
+                                        }
+                                        Some(NetCommand::LoadNpcSprite(model_id)) => {
+                                            if let Some(p_ref) = portal.as_ref() {
+                                                let file_stem = model_id
+                                                    .rsplit('.')
+                                                    .next()
+                                                    .unwrap_or(&model_id)
+                                                    .to_lowercase();
+                                                let rel = format!("resource/image/game/living/{file_stem}.swf");
+                                                let cache = PathBuf::from(format!("cache/living/{file_stem}.swf"));
+                                                if let Some(swf_bytes) =
+                                                    fetch_cached_bytes(p_ref.base_url(), &rel, &cache).await
+                                                {
+                                                    if let Some(bitmap) =
+                                                        crate::ui_assets::extract_npc_sprite(&swf_bytes)
+                                                    {
+                                                        send(NetEvent::NpcSpriteLoaded { model_id, bitmap });
+                                                    }
                                                 }
                                             }
                                         }

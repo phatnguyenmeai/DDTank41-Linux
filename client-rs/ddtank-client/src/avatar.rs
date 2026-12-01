@@ -269,3 +269,81 @@ impl IconCache {
     }
 }
 
+/// GPU texture cache for map preview thumbnails (`samll_map.png`).
+#[derive(Default)]
+pub struct MapThumbCache {
+    textures: HashMap<i32, TextureHandle>,
+    pending_bitmaps: HashMap<i32, RgbaBitmap>,
+    requested: HashSet<i32>,
+}
+
+impl MapThumbCache {
+    pub fn insert_bitmap(&mut self, map_id: i32, bitmap: RgbaBitmap) {
+        self.pending_bitmaps.insert(map_id, bitmap);
+    }
+
+    pub fn sync(&mut self, ctx: &egui::Context) {
+        for (map_id, bmp) in self.pending_bitmaps.drain() {
+            let ci = ColorImage::from_rgba_unmultiplied(
+                [bmp.width as usize, bmp.height as usize],
+                &bmp.pixels,
+            );
+            let tex = ctx.load_texture(format!("map_thumb_{map_id}"), ci, TextureOptions::LINEAR);
+            self.textures.insert(map_id, tex);
+        }
+    }
+
+    pub fn get_or_request(&mut self, map_id: i32, worker: &NetWorker) -> Option<&TextureHandle> {
+        if map_id <= 0 {
+            return None;
+        }
+        if self.textures.contains_key(&map_id) {
+            return self.textures.get(&map_id);
+        }
+        if self.requested.insert(map_id) {
+            worker.send(NetCommand::LoadMapThumb(map_id));
+        }
+        None
+    }
+}
+
+/// GPU texture cache for PvE monster/boss sprites extracted from `resource/image/game/living/*.swf`.
+#[derive(Default)]
+pub struct NpcSpriteCache {
+    textures: HashMap<String, TextureHandle>,
+    pending_bitmaps: HashMap<String, RgbaBitmap>,
+    requested: HashSet<String>,
+}
+
+impl NpcSpriteCache {
+    pub fn insert_bitmap(&mut self, model_id: String, bitmap: RgbaBitmap) {
+        self.pending_bitmaps.insert(model_id, bitmap);
+    }
+
+    pub fn sync(&mut self, ctx: &egui::Context) {
+        for (model_id, bmp) in self.pending_bitmaps.drain() {
+            let ci = ColorImage::from_rgba_unmultiplied(
+                [bmp.width as usize, bmp.height as usize],
+                &bmp.pixels,
+            );
+            let tex = ctx.load_texture(format!("npc_{model_id}"), ci, TextureOptions::LINEAR);
+            self.textures.insert(model_id, tex);
+        }
+    }
+
+    pub fn get_or_request(&mut self, model_id: &str, worker: &NetWorker) -> Option<&TextureHandle> {
+        let key = model_id.trim();
+        if key.is_empty() {
+            return None;
+        }
+        if self.textures.contains_key(key) {
+            return self.textures.get(key);
+        }
+        if self.requested.insert(key.to_string()) {
+            worker.send(NetCommand::LoadNpcSprite(key.to_string()));
+        }
+        None
+    }
+}
+
+

@@ -144,3 +144,25 @@ fn decode_lossless_rgba(l: &swf::DefineBitsLossless<'_>) -> Option<RgbaBitmap> {
         _ => None,
     }
 }
+
+/// Extracts the primary idle sprite bitmap (`>= 32x32`) from a DDTank living/NPC `.swf`.
+pub fn extract_npc_sprite(swf_bytes: &[u8]) -> Option<RgbaBitmap> {
+    let swf_buf = swf::decompress_swf(swf_bytes).ok()?;
+    let swf_file = swf::parse_swf(&swf_buf).ok()?;
+
+    for tag in &swf_file.tags {
+        let candidate = match tag {
+            Tag::DefineBitsJpeg2 { jpeg_data, .. } => decode_jpeg_rgba(jpeg_data, None),
+            Tag::DefineBitsJpeg3(j) => decode_jpeg_rgba(j.data, Some(j.alpha_data)),
+            Tag::DefineBitsLossless(l) => decode_lossless_rgba(l),
+            _ => None,
+        };
+        if let Some(bmp) = candidate {
+            if bmp.width >= 32 && bmp.height >= 32 {
+                return Some(bmp);
+            }
+        }
+    }
+    None
+}
+
