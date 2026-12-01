@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+    "ddtank-launcher",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+# To patch Ruffle emulator bugs directly in Rust (instead of AS3 workarounds),
+# clone or submodule https://github.com/ruffle-rs/ruffle at ./vendor/ruffle
+# and uncomment the [patch] section below:
+#
+# [patch."https://github.com/ruffle-rs/ruffle"]
+# ruffle_common = { path = "vendor/ruffle/core/common" }
+# ruffle_core = { path = "vendor/ruffle/core" }
+# ruffle_frontend_utils = { path = "vendor/ruffle/frontend-utils" }
+# ruffle_render = { path = "vendor/ruffle/render" }
+# ruffle_render_wgpu = { path = "vendor/ruffle/render/wgpu" }
+# ruffle_video_software = { path = "vendor/ruffle/video/software" }

@@ -1,0 +1,40 @@
+name: Build Windows Ruffle Launcher
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "launcher-rs/**"
+      - ".github/workflows/build-launcher-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: launcher-rs
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher-rs
+
+      - name: Run unit tests
+        run: cargo test --workspace
+
+      - name: Build release Windows binary
+        run: cargo build --release -p ddtank-launcher
+
+      - name: Upload Windows launcher binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ddtank-ruffle-launcher-windows-x64
+          path: |
+            launcher-rs/target/release/ddtank-launcher.exe
+            launcher-rs/README.md

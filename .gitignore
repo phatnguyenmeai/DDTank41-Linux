@@ -14,5 +14,7 @@ resource-cache/
 __pycache__/
 client-rs/target/
 client-rs/cache/
+launcher-rs/target/
+launcher-rs/vendor/
 ddtank-client.json
 
