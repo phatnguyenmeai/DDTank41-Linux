@@ -159,3 +159,113 @@ impl AvatarCache {
         None
     }
 }
+
+/// Generates candidate server paths for an item icon following DDTank's `PathManager.solveGoodsPath`.
+pub fn item_icon_candidates(category_id: i32, pic: &str, male: bool) -> Vec<String> {
+    let pic = pic.trim();
+    if pic.is_empty() || pic == "default" {
+        return Vec::new();
+    }
+    let primary = if male { "m" } else { "f" };
+    let alt = if male { "f" } else { "m" };
+    match category_id {
+        1 => vec![
+            format!("resource/image/equip/{primary}/head/{pic}/icon_1.png"),
+            format!("resource/image/equip/{alt}/head/{pic}/icon_1.png"),
+        ],
+        2 => vec![
+            format!("resource/image/equip/{primary}/glass/{pic}/icon_1.png"),
+            format!("resource/image/equip/{alt}/glass/{pic}/icon_1.png"),
+        ],
+        3 => vec![
+            format!("resource/image/equip/{primary}/hair/{pic}/icon_1.png"),
+            format!("resource/image/equip/{alt}/hair/{pic}/icon_1.png"),
+        ],
+        4 => vec![
+            format!("resource/image/equip/{primary}/eff/{pic}/icon_1.png"),
+            format!("resource/image/equip/{alt}/eff/{pic}/icon_1.png"),
+        ],
+        5 => vec![
+            format!("resource/image/equip/{primary}/cloth/{pic}/icon_1.png"),
+            format!("resource/image/equip/{alt}/cloth/{pic}/icon_1.png"),
+        ],
+        6 => vec![
+            format!("resource/image/equip/{primary}/face/{pic}/icon_1.png"),
+            format!("resource/image/equip/{alt}/face/{pic}/icon_1.png"),
+        ],
+        7 | 27 => vec![format!("resource/image/arm/{pic}/1/icon.png")],
+        8 | 28 => vec![format!("resource/image/equip/armlet/{pic}/icon.png")],
+        9 | 29 => vec![format!("resource/image/equip/ring/{pic}/icon.png")],
+        11 | 20 | 21 | 22 | 23 | 24 | 34 | 35 | 40 => {
+            vec![format!("resource/image/unfrightprop/{pic}/icon.png")]
+        }
+        12 => vec![format!("resource/image/task/{pic}/icon.png")],
+        13 => vec![
+            format!("resource/image/equip/{primary}/suits/{pic}/icon_1.png"),
+            format!("resource/image/equip/{alt}/suits/{pic}/icon_1.png"),
+        ],
+        14 => vec![format!("resource/image/equip/necklace/{pic}/icon.png")],
+        15 => vec![format!("resource/image/equip/wing/{pic}/icon.png")],
+        16 => vec![format!("resource/image/specialprop/chatBall/{pic}/icon.png")],
+        17 | 31 => vec![format!("resource/image/equip/offhand/{pic}/icon.png")],
+        18 => vec![format!("resource/image/cardbox/{pic}/icon.png")],
+        26 => vec![format!("resource/image/card/{pic}/icon.jpg")],
+        30 => vec![format!("resource/image/equip/recover/{pic}/icon.png")],
+        32 | 33 => vec![format!("resource/image/farm/Crops/{pic}/seed.png")],
+        50 => vec![format!("resource/image/petequip/arm/{pic}/icon.png")],
+        51 => vec![format!("resource/image/petequip/hat/{pic}/icon.png")],
+        52 => vec![format!("resource/image/petequip/cloth/{pic}/icon.png")],
+        _ => vec![
+            format!("resource/image/prop/{pic}/icon.png"),
+            format!("resource/image/unfrightprop/{pic}/icon.png"),
+        ],
+    }
+}
+
+/// GPU texture cache for item icon thumbnails (`icon.png` / `icon_1.png`).
+#[derive(Default)]
+pub struct IconCache {
+    textures: HashMap<i32, TextureHandle>,
+    pending_bitmaps: HashMap<i32, RgbaBitmap>,
+    requested: HashSet<i32>,
+}
+
+impl IconCache {
+    pub fn insert_bitmap(&mut self, template_id: i32, bitmap: RgbaBitmap) {
+        self.pending_bitmaps.insert(template_id, bitmap);
+    }
+
+    pub fn sync(&mut self, ctx: &egui::Context) {
+        for (tpl_id, bmp) in self.pending_bitmaps.drain() {
+            let ci = ColorImage::from_rgba_unmultiplied(
+                [bmp.width as usize, bmp.height as usize],
+                &bmp.pixels,
+            );
+            let tex = ctx.load_texture(format!("item_icon_{tpl_id}"), ci, TextureOptions::LINEAR);
+            self.textures.insert(tpl_id, tex);
+        }
+    }
+
+    pub fn get_or_request(
+        &mut self,
+        template_id: i32,
+        category_id: i32,
+        pic: &str,
+        male: bool,
+        worker: &NetWorker,
+    ) -> Option<&TextureHandle> {
+        if self.textures.contains_key(&template_id) {
+            return self.textures.get(&template_id);
+        }
+        if !pic.is_empty() && self.requested.insert(template_id) {
+            worker.send(NetCommand::LoadItemIcon {
+                template_id,
+                category_id,
+                pic: pic.to_string(),
+                male,
+            });
+        }
+        None
+    }
+}
+

@@ -109,6 +109,12 @@ pub enum NetCommand {
         style: String,
         male: bool,
     },
+    LoadItemIcon {
+        template_id: i32,
+        category_id: i32,
+        pic: String,
+        male: bool,
+    },
     BattleDirection(i32),
     BattleMove {
         x: i32,
@@ -155,10 +161,15 @@ pub enum NetEvent {
         key: String,
         bitmap: RgbaBitmap,
     },
+    ItemIconLoaded {
+        template_id: i32,
+        bitmap: RgbaBitmap,
+    },
     MapAssets {
         map_id: i32,
         back: Option<RgbaBitmap>,
         fore: Option<RgbaBitmap>,
+        dead: Option<RgbaBitmap>,
     },
     Connected {
         mode: TransportMode,
@@ -337,6 +348,28 @@ impl NetWorker {
                                                 }
                                             }
                                         }
+                                        Some(NetCommand::LoadItemIcon {
+                                            template_id,
+                                            category_id,
+                                            pic,
+                                            male,
+                                        }) => {
+                                            if let Some(p_ref) = portal.as_ref() {
+                                                if let Some(bitmap) = fetch_item_icon(
+                                                    p_ref.base_url(),
+                                                    category_id,
+                                                    &pic,
+                                                    male,
+                                                )
+                                                .await
+                                                {
+                                                    send(NetEvent::ItemIconLoaded {
+                                                        template_id,
+                                                        bitmap,
+                                                    });
+                                                }
+                                            }
+                                        }
                                         Some(NetCommand::BattleDirection(dir)) => {
                                             if let Err(e) = active_conn.send_packet(&build_game_direction(dir)).await {
                                                 send(NetEvent::Error(e.to_string()));
@@ -425,8 +458,8 @@ impl NetWorker {
                                                         if let BattleEvent::GameLoad { map_id, .. } = evt {
                                                             let load_start = std::time::Instant::now();
                                                             if let Some(p_ref) = portal.as_ref() {
-                                                                let (back, fore) = fetch_map_bitmaps(p_ref, map_id).await;
-                                                                send(NetEvent::MapAssets { map_id, back, fore });
+                                                                let (back, fore, dead) = fetch_map_bitmaps(p_ref, map_id).await;
+                                                                send(NetEvent::MapAssets { map_id, back, fore, dead });
                                                             }
                                                             let elapsed = load_start.elapsed();
                                                             if elapsed < std::time::Duration::from_millis(250) {
@@ -694,16 +727,19 @@ async fn fetch_cached_bytes(
 async fn fetch_map_bitmaps(
     portal: &PortalClient,
     map_id: i32,
-) -> (Option<RgbaBitmap>, Option<RgbaBitmap>) {
+) -> (Option<RgbaBitmap>, Option<RgbaBitmap>, Option<RgbaBitmap>) {
     let http = reqwest::Client::new();
     let cache_dir = PathBuf::from(format!("cache/maps/{map_id}"));
     let back_rel = format!("resource/image/map/{map_id}/back.jpg");
     let fore_rel = format!("resource/image/map/{map_id}/fore.png");
+    let dead_rel = format!("resource/image/map/{map_id}/dead.png");
     let back_cache = cache_dir.join("back.jpg");
     let fore_cache = cache_dir.join("fore.png");
+    let dead_cache = cache_dir.join("dead.png");
     tokio::join!(
         fetch_cached_image(&http, portal.base_url(), &back_rel, &back_cache),
         fetch_cached_image(&http, portal.base_url(), &fore_rel, &fore_cache),
+        fetch_cached_image(&http, portal.base_url(), &dead_rel, &dead_cache),
     )
 }
 
@@ -761,4 +797,21 @@ async fn fetch_composite_avatar(
     } else {
         Some(crate::avatar::composite_layers(&bitmaps))
     }
+}
+
+async fn fetch_item_icon(
+    base_url: &ddtank_net::PortalUrl,
+    category_id: i32,
+    pic: &str,
+    male: bool,
+) -> Option<RgbaBitmap> {
+    let http = reqwest::Client::new();
+    for rel in crate::avatar::item_icon_candidates(category_id, pic, male) {
+        let safe_rel = rel.replace('/', "_");
+        let cache_path = PathBuf::from(format!("cache/icons/{safe_rel}"));
+        if let Some(bmp) = fetch_cached_image(&http, base_url, &rel, &cache_path).await {
+            return Some(bmp);
+        }
+    }
+    None
 }

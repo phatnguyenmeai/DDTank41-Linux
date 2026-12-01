@@ -7,7 +7,7 @@ use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Vec2,
 };
 
-use crate::avatar::AvatarCache;
+use crate::avatar::{AvatarCache, IconCache};
 use crate::worker::{NetCommand, NetWorker, RgbaBitmap};
 
 #[derive(Debug, Clone)]
@@ -60,9 +60,11 @@ pub struct BattleState {
     pub active_living_id: i32,
     pub my_living_id: Option<i32>,
     pub fighters: HashMap<i32, Fighter>,
-    // Real map textures + CPU destructible foreground buffer
+    // Real map textures + CPU destructible foreground buffer + indestructible dead.png layer
     back_pending: Option<RgbaBitmap>,
     back_tex: Option<TextureHandle>,
+    dead_pending: Option<RgbaBitmap>,
+    dead_tex: Option<TextureHandle>,
     fore_bitmap: Option<RgbaBitmap>,
     fore_dirty: bool,
     fore_tex: Option<TextureHandle>,
@@ -97,6 +99,8 @@ impl Default for BattleState {
             fighters: HashMap::new(),
             back_pending: None,
             back_tex: None,
+            dead_pending: None,
+            dead_tex: None,
             fore_bitmap: None,
             fore_dirty: false,
             fore_tex: None,
@@ -127,10 +131,25 @@ impl BattleState {
         !self.game_over && self.my_living_id.is_some_and(|id| id == self.active_living_id)
     }
 
-    pub fn set_map_assets(&mut self, map_id: i32, back: Option<RgbaBitmap>, fore: Option<RgbaBitmap>) {
+    pub fn set_map_assets(
+        &mut self,
+        map_id: i32,
+        back: Option<RgbaBitmap>,
+        fore: Option<RgbaBitmap>,
+        dead: Option<RgbaBitmap>,
+    ) {
         self.map_id = map_id;
         self.back_pending = back;
         self.back_tex = None;
+        self.dead_tex = None;
+        if let Some(d) = &dead {
+            if fore.is_none() {
+                self.map_w = d.width as f32;
+                self.map_h = d.height as f32;
+                self.push_log(format!("Đã tải địa hình cứng {}x{}.", self.map_w, self.map_h));
+            }
+        }
+        self.dead_pending = dead;
         if let Some(f) = fore {
             self.map_w = f.width as f32;
             self.map_h = f.height as f32;
@@ -179,6 +198,13 @@ impl BattleState {
             );
             self.back_tex = Some(ctx.load_texture("map_back", ci, TextureOptions::LINEAR));
         }
+        if let Some(dead) = self.dead_pending.take() {
+            let ci = ColorImage::from_rgba_unmultiplied(
+                [dead.width as usize, dead.height as usize],
+                &dead.pixels,
+            );
+            self.dead_tex = Some(ctx.load_texture("map_dead", ci, TextureOptions::LINEAR));
+        }
         if self.fore_dirty {
             self.fore_dirty = false;
             if let Some(fore) = &self.fore_bitmap {
@@ -211,6 +237,8 @@ impl BattleState {
                 self.game_over = false;
                 self.my_living_id = None;
                 self.back_tex = None;
+                self.dead_tex = None;
+                self.dead_pending = None;
                 self.fore_tex = None;
                 self.fore_bitmap = None;
                 self.mission_banner = None;
@@ -520,6 +548,7 @@ impl BattleState {
         worker: &NetWorker,
         game_data: Option<&GameData>,
         avatars: &mut AvatarCache,
+        icons: &mut IconCache,
     ) -> bool {
         self.sync_textures(ctx);
 
@@ -585,9 +614,12 @@ impl BattleState {
             Pos2::new(rect.left() + wx * scale_x, rect.top() + wy * scale_y)
         };
 
+        if let Some(dead_tex) = &self.dead_tex {
+            painter.image(dead_tex.id(), rect, uv, Color32::WHITE);
+        }
         if let Some(fore_tex) = &self.fore_tex {
             painter.image(fore_tex.id(), rect, uv, Color32::WHITE);
-        } else {
+        } else if self.dead_tex.is_none() {
             let ground_y = rect.bottom() - rect.height() * 0.22;
             painter.rect_filled(
                 Rect::from_min_max(Pos2::new(rect.left(), ground_y), rect.max),
@@ -745,15 +777,31 @@ impl BattleState {
             ui.horizontal_wrapped(|ui| {
                 for idx in 0u8..9 {
                     if let Some(card) = self.flipped_cards.get(&idx) {
-                        let item_name = game_data
-                            .and_then(|d| d.items.get(&card.template_id))
-                            .map(|i| i.name.as_str())
-                            .unwrap_or("Vật phẩm");
+                        let tpl = game_data.and_then(|d| d.items.get(&card.template_id));
+                        let item_name = tpl.map(|i| i.name.as_str()).unwrap_or("Vật phẩm");
                         let tag = if card.is_auto { " (auto)" } else { "" };
-                        ui.add_enabled(
-                            false,
-                            egui::Button::new(format!("#{}: {} x{}{}", idx + 1, item_name, card.count, tag)),
-                        );
+                        ui.group(|ui| {
+                            ui.horizontal(|ui| {
+                                if let Some(t) = tpl {
+                                    if let Some(tex) = icons.get_or_request(
+                                        t.template_id,
+                                        t.category_id,
+                                        &t.pic,
+                                        true,
+                                        worker,
+                                    ) {
+                                        ui.image((tex.id(), Vec2::new(22.0, 22.0)));
+                                    }
+                                }
+                                ui.label(format!(
+                                    "#{}: {} x{}{}",
+                                    idx + 1,
+                                    item_name,
+                                    card.count,
+                                    tag
+                                ));
+                            });
+                        });
                     } else if ui.button(format!("Lật thẻ #{}", idx + 1)).clicked() {
                         worker.send(NetCommand::BattleTakeCard(idx));
                     }

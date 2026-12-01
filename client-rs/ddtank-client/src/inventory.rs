@@ -4,6 +4,7 @@ use ddtank_data::GameData;
 use ddtank_proto::{bag_type, InventoryItem, InventoryUpdate};
 use eframe::egui;
 
+use crate::avatar::IconCache;
 use crate::worker::{NetCommand, NetWorker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +48,29 @@ impl InventoryState {
             .unwrap_or("Vật phẩm")
     }
 
-    pub fn ui_bag(&mut self, ui: &mut egui::Ui, worker: &NetWorker, data: Option<&GameData>) {
+    fn draw_icon(
+        ui: &mut egui::Ui,
+        tpl_id: i32,
+        data: Option<&GameData>,
+        icons: &mut IconCache,
+        male: bool,
+        worker: &NetWorker,
+    ) {
+        if let Some(t) = data.and_then(|d| d.items.get(&tpl_id)) {
+            if let Some(tex) = icons.get_or_request(t.template_id, t.category_id, &t.pic, male, worker) {
+                ui.image((tex.id(), egui::Vec2::new(22.0, 22.0)));
+            }
+        }
+    }
+
+    pub fn ui_bag(
+        &mut self,
+        ui: &mut egui::Ui,
+        worker: &NetWorker,
+        data: Option<&GameData>,
+        icons: &mut IconCache,
+        male: bool,
+    ) {
         let equip_bag = self.bags.get(&bag_type::EQUIP).cloned().unwrap_or_default();
         let prop_bag = self.bags.get(&bag_type::PROP).cloned().unwrap_or_default();
 
@@ -62,6 +85,7 @@ impl InventoryState {
                         any = true;
                         let name = Self::item_name(item.template_id, data);
                         ui.horizontal(|ui| {
+                            Self::draw_icon(ui, item.template_id, data, icons, male, worker);
                             ui.label(format!(
                                 "[Ô {slot}] {name} (+{})",
                                 item.strengthen_level
@@ -99,6 +123,7 @@ impl InventoryState {
                     for (&slot, item) in equip_bag.range(31..) {
                         let name = Self::item_name(item.template_id, data);
                         ui.horizontal(|ui| {
+                            Self::draw_icon(ui, item.template_id, data, icons, male, worker);
                             ui.label(format!(
                                 "[TB {slot}] {name} (+{}) x{}",
                                 item.strengthen_level, item.count
@@ -127,6 +152,7 @@ impl InventoryState {
                     for (&slot, item) in &prop_bag {
                         let name = Self::item_name(item.template_id, data);
                         ui.horizontal(|ui| {
+                            Self::draw_icon(ui, item.template_id, data, icons, male, worker);
                             ui.label(format!("[ĐC {slot}] {name} x{}", item.count));
                             if ui.small_button("Đặt đá rèn").clicked() {
                                 worker.send(NetCommand::MoveItem {
@@ -143,7 +169,14 @@ impl InventoryState {
         });
     }
 
-    pub fn ui_shop(&mut self, ui: &mut egui::Ui, worker: &NetWorker, data: Option<&GameData>) {
+    pub fn ui_shop(
+        &mut self,
+        ui: &mut egui::Ui,
+        worker: &NetWorker,
+        data: Option<&GameData>,
+        icons: &mut IconCache,
+        male: bool,
+    ) {
         let Some(data) = data else {
             ui.label("Đang tải ShopItemList.xml...");
             return;
@@ -195,6 +228,7 @@ impl InventoryState {
                         _ => "Khác",
                     };
                     ui.horizontal(|ui| {
+                        Self::draw_icon(ui, s.template_id, Some(data), icons, male, worker);
                         ui.strong(name);
                         ui.label(format!("— {} {} (Shop #{})", s.a_value1, curr_label, s.shop_id));
                         if ui.small_button("Mua").clicked() {
@@ -216,7 +250,14 @@ impl InventoryState {
             });
     }
 
-    pub fn ui_forge(&mut self, ui: &mut egui::Ui, worker: &NetWorker, data: Option<&GameData>) {
+    pub fn ui_forge(
+        &mut self,
+        ui: &mut egui::Ui,
+        worker: &NetWorker,
+        data: Option<&GameData>,
+        icons: &mut IconCache,
+        male: bool,
+    ) {
         let store_bag = self.bags.get(&bag_type::STORE).cloned().unwrap_or_default();
         ui.heading("Tiệm Rèn — Cường hoá trang bị");
         ui.label("Chọn trang bị từ tab 'Túi đồ' bấm [Rèn] (ô 5), và chọn Đá Cường Hoá bấm [Đặt đá rèn] (ô 0).");
@@ -225,6 +266,7 @@ impl InventoryState {
         if let Some(target) = store_bag.get(&5) {
             let name = Self::item_name(target.template_id, data);
             ui.horizontal(|ui| {
+                Self::draw_icon(ui, target.template_id, data, icons, male, worker);
                 ui.strong(format!("Trang bị (ô 5): {name} (+{})", target.strengthen_level));
                 if ui.button("Trả về túi").clicked() {
                     worker.send(NetCommand::MoveItem {
@@ -244,6 +286,7 @@ impl InventoryState {
             if let Some(stone) = store_bag.get(&slot) {
                 let name = Self::item_name(stone.template_id, data);
                 ui.horizontal(|ui| {
+                    Self::draw_icon(ui, stone.template_id, data, icons, male, worker);
                     ui.label(format!("Đá (ô {slot}): {name} x{}", stone.count));
                     if ui.small_button("Trả về túi").clicked() {
                         worker.send(NetCommand::MoveItem {

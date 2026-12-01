@@ -13,7 +13,7 @@ use ddtank_net::{HttpLoginInfo, ServerEntry, TransportMode};
 use ddtank_proto::{BattleEvent, ChatMessage, LoginSummary, RoomEvent, RoomPlayer, RoomSummary};
 use eframe::egui;
 
-use crate::avatar::AvatarCache;
+use crate::avatar::{AvatarCache, IconCache};
 use crate::battle::BattleState;
 use crate::config::{ClientConfig, SavedTransport};
 use crate::inventory::InventoryState;
@@ -83,6 +83,7 @@ struct DdtankApp {
     inventory: InventoryState,
     social: SocialState,
     avatars: AvatarCache,
+    icons: IconCache,
     battle: BattleState,
     packet_log: VecDeque<String>,
 }
@@ -163,6 +164,7 @@ impl DdtankApp {
             inventory: InventoryState::default(),
             social: SocialState::default(),
             avatars: AvatarCache::default(),
+            icons: IconCache::default(),
             battle: BattleState::default(),
             packet_log: VecDeque::with_capacity(200),
         }
@@ -222,6 +224,12 @@ impl DdtankApp {
                 }
                 NetEvent::AvatarLoaded { key, bitmap } => {
                     self.avatars.insert_bitmap(key, bitmap);
+                }
+                NetEvent::ItemIconLoaded {
+                    template_id,
+                    bitmap,
+                } => {
+                    self.icons.insert_bitmap(template_id, bitmap);
                 }
                 NetEvent::Connected { mode, port } => {
                     self.active_transport = Some((mode, port));
@@ -300,8 +308,13 @@ impl DdtankApp {
                         self.push_log(format!("<- GAME_ROOM sub={sub}"));
                     }
                 },
-                NetEvent::MapAssets { map_id, back, fore } => {
-                    self.battle.set_map_assets(map_id, back, fore);
+                NetEvent::MapAssets {
+                    map_id,
+                    back,
+                    fore,
+                    dead,
+                } => {
+                    self.battle.set_map_assets(map_id, back, fore, dead);
                 }
                 NetEvent::Battle(evt) => {
                     match &evt {
@@ -587,20 +600,21 @@ impl DdtankApp {
         });
         ui.separator();
 
+        let male = self.player.as_ref().map(|p| p.sex).unwrap_or(self.male);
         match self.lobby_tab {
             LobbyTab::Bag => {
                 self.inventory
-                    .ui_bag(ui, &self.worker, self.game_data.as_ref());
+                    .ui_bag(ui, &self.worker, self.game_data.as_ref(), &mut self.icons, male);
                 return;
             }
             LobbyTab::Shop => {
                 self.inventory
-                    .ui_shop(ui, &self.worker, self.game_data.as_ref());
+                    .ui_shop(ui, &self.worker, self.game_data.as_ref(), &mut self.icons, male);
                 return;
             }
             LobbyTab::Forge => {
                 self.inventory
-                    .ui_forge(ui, &self.worker, self.game_data.as_ref());
+                    .ui_forge(ui, &self.worker, self.game_data.as_ref(), &mut self.icons, male);
                 return;
             }
             LobbyTab::Mail => {
@@ -861,6 +875,7 @@ impl eframe::App for DdtankApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.process_events();
         self.avatars.sync(ctx);
+        self.icons.sync(ctx);
 
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -919,6 +934,7 @@ impl eframe::App for DdtankApp {
                     &self.worker,
                     self.game_data.as_ref(),
                     &mut self.avatars,
+                    &mut self.icons,
                 ) {
                     self.screen = Screen::Room;
                     if self.audio.current_bgm() != Some("062") {
