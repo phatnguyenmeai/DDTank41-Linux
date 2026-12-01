@@ -28,12 +28,15 @@ pub mod code {
     pub const GAME_CMD: u16 = 91;
     pub const GAME_ROOM: u16 = 94;
     pub const SCENE_ADD_USER: u16 = 18;
-    pub const IM_CMD: u16 = 160;
-    pub const QUEST_UPDATE: u16 = 176;
+    pub const DELETE_MAIL: u16 = 112;
+    pub const GET_MAIL_ATTACHMENT: u16 = 113;
     pub const MAIL_RESPONSE: u16 = 117;
     pub const CONSORTIA_CMD: u16 = 129;
     pub const DAILY_AWARD: u16 = 13;
     pub const ACTIVE_SYSTEM: u16 = 145;
+    pub const IM_CMD: u16 = 160;
+    pub const QUEST_UPDATE: u16 = 178;
+    pub const QUEST_FINISH: u16 = 179;
     pub const CHECK_CODE: u16 = 200;
     pub const GAME_ROOM_LIST: u16 = 95;
 }
@@ -69,12 +72,15 @@ pub fn code_name(code: u16) -> &'static str {
         code::GAME_CMD => "GAME_CMD",
         code::GAME_ROOM => "GAME_ROOM",
         code::GAME_ROOM_LIST => "GAME_ROOM_LIST",
+        code::DELETE_MAIL => "DELETE_MAIL",
+        code::GET_MAIL_ATTACHMENT => "GET_MAIL_ATTACHMENT",
         code::MAIL_RESPONSE => "MAIL_RESPONSE",
         code::CONSORTIA_CMD => "CONSORTIA_CMD",
         code::ACTIVE_SYSTEM => "ACTIVE_SYSTEM",
         code::IM_CMD => "IM_CMD",
         code::UPDATE_PLAYER_PROPERTY => "UPDATE_PLAYER_PROPERTY",
         code::QUEST_UPDATE => "QUEST_UPDATE",
+        code::QUEST_FINISH => "QUEST_FINISH",
         code::CHECK_CODE => "CHECK_CODE",
         _ => "UNKNOWN",
     }

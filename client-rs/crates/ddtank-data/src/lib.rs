@@ -92,6 +92,16 @@ pub struct ShopItem {
     pub b_value1: i32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuestTemplate {
+    pub id: i32,
+    pub title: String,
+    pub detail: String,
+    pub reward_gp: i32,
+    pub reward_gold: i32,
+    pub reward_money: i32,
+}
+
 /// Static game data loaded from `Tank.Web`'s `/Request/*.xml` endpoints.
 #[derive(Debug, Default, Clone)]
 pub struct GameData {
@@ -99,21 +109,23 @@ pub struct GameData {
     pub maps: HashMap<i32, MapInfo>,
     pub balls: HashMap<i32, BallInfo>,
     pub shop_items: Vec<ShopItem>,
+    pub quests: HashMap<i32, QuestTemplate>,
 }
 
 impl GameData {
     /// Fetches (or loads from `cache_dir` if present) `TemplateAllList.xml`,
-    /// `LoadMapsItems.xml`, `BallList.xml`, and `ShopItemList.xml` from `base_url`.
+    /// `LoadMapsItems.xml`, `BallList.xml`, `ShopItemList.xml`, and `QuestList.xml` from `base_url`.
     pub async fn load_from_server(
         base_url: &Url,
         cache_dir: Option<&Path>,
     ) -> Result<Self, DataError> {
         let http = Client::new();
-        let (items_xml, maps_xml, balls_xml, shop_xml) = tokio::try_join!(
+        let (items_xml, maps_xml, balls_xml, shop_xml, quests_xml) = tokio::try_join!(
             fetch_xml(&http, base_url, "Request/TemplateAllList.xml", cache_dir),
             fetch_xml(&http, base_url, "Request/LoadMapsItems.xml", cache_dir),
             fetch_xml(&http, base_url, "Request/BallList.xml", cache_dir),
             fetch_xml(&http, base_url, "Request/ShopItemList.xml", cache_dir),
+            fetch_xml(&http, base_url, "Request/QuestList.xml", cache_dir),
         )?;
 
         Ok(Self {
@@ -121,6 +133,7 @@ impl GameData {
             maps: parse_maps(&maps_xml)?,
             balls: parse_balls(&balls_xml)?,
             shop_items: parse_shop_items(&shop_xml)?,
+            quests: parse_quests(&quests_xml)?,
         })
     }
 }
@@ -405,6 +418,47 @@ pub fn parse_shop_items(xml: &str) -> Result<Vec<ShopItem>, DataError> {
     Ok(out)
 }
 
+pub fn parse_quests(xml: &str) -> Result<HashMap<i32, QuestTemplate>, DataError> {
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut map = HashMap::new();
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.name().as_ref() == b"Item" => {
+                let mut q = QuestTemplate {
+                    id: 0,
+                    title: String::new(),
+                    detail: String::new(),
+                    reward_gp: 0,
+                    reward_gold: 0,
+                    reward_money: 0,
+                };
+                for attr in e.attributes().flatten() {
+                    let v = attr.unescape_value().unwrap_or_default();
+                    match attr.key.as_ref() {
+                        b"ID" => q.id = v.parse().unwrap_or(0),
+                        b"Title" => q.title = v.into_owned(),
+                        b"Detail" => q.detail = v.into_owned(),
+                        b"RewardGP" => q.reward_gp = v.parse().unwrap_or(0),
+                        b"RewardGold" => q.reward_gold = v.parse().unwrap_or(0),
+                        b"RewardMoney" => q.reward_money = v.parse().unwrap_or(0),
+                        _ => {}
+                    }
+                }
+                if q.id != 0 {
+                    map.insert(q.id, q);
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(DataError::Xml(e.to_string())),
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok(map)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,15 +486,17 @@ mod tests {
         let url = Url::parse("http://127.0.0.1:16200/").unwrap();
         let data = GameData::load_from_server(&url, None).await.unwrap();
         println!(
-            "Loaded from live server: {} items, {} maps, {} balls, {} shop items",
+            "Loaded from live server: {} items, {} maps, {} balls, {} shop items, {} quests",
             data.items.len(),
             data.maps.len(),
             data.balls.len(),
-            data.shop_items.len()
+            data.shop_items.len(),
+            data.quests.len()
         );
         assert!(data.items.len() > 1000);
         assert!(data.maps.len() > 50);
         assert!(data.balls.len() > 50);
         assert!(data.shop_items.len() > 100);
+        assert!(data.quests.len() > 50);
     }
 }

@@ -1,6 +1,7 @@
 mod battle;
 mod config;
 mod inventory;
+mod social;
 mod worker;
 
 use std::collections::VecDeque;
@@ -13,6 +14,7 @@ use eframe::egui;
 use crate::battle::BattleState;
 use crate::config::{ClientConfig, SavedTransport};
 use crate::inventory::InventoryState;
+use crate::social::SocialState;
 use crate::worker::{NetCommand, NetEvent, NetWorker};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,6 +29,8 @@ enum LobbyTab {
     Bag,
     Shop,
     Forge,
+    Mail,
+    Quests,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -71,6 +75,7 @@ struct DdtankApp {
     chat_log: VecDeque<ChatMessage>,
     lobby_tab: LobbyTab,
     inventory: InventoryState,
+    social: SocialState,
     battle: BattleState,
     packet_log: VecDeque<String>,
 }
@@ -112,6 +117,7 @@ impl DdtankApp {
             chat_log: VecDeque::with_capacity(100),
             lobby_tab: LobbyTab::Rooms,
             inventory: InventoryState::default(),
+            social: SocialState::default(),
             battle: BattleState::default(),
             packet_log: VecDeque::with_capacity(200),
         }
@@ -190,6 +196,13 @@ impl DdtankApp {
                     self.inventory.last_strengthen_msg = msg.clone();
                     self.status = msg;
                 }
+                NetEvent::MailList(mails) => {
+                    self.status = format!("Đã tải {} thư trong hòm thư.", mails.len());
+                    self.social.mails = mails;
+                }
+                NetEvent::Quests(list) => {
+                    self.social.apply_quests(list);
+                }
                 NetEvent::Room(room_evt) => match room_evt {
                     RoomEvent::RoomList { total, rooms } => {
                         self.rooms = rooms;
@@ -257,6 +270,7 @@ impl DdtankApp {
                     self.current_room = None;
                     self.room_players.clear();
                     self.inventory.clear();
+                    self.social.clear();
                     self.screen = if self.servers.is_empty() {
                         Screen::Auth
                     } else {
@@ -469,6 +483,13 @@ impl DdtankApp {
             ui.selectable_value(&mut self.lobby_tab, LobbyTab::Bag, "🎒 Túi đồ & Trang bị");
             ui.selectable_value(&mut self.lobby_tab, LobbyTab::Shop, "🛒 Cửa hàng");
             ui.selectable_value(&mut self.lobby_tab, LobbyTab::Forge, "🔨 Tiệm Rèn");
+            if ui
+                .selectable_value(&mut self.lobby_tab, LobbyTab::Mail, "✉ Hòm thư")
+                .clicked()
+            {
+                self.worker.send(NetCommand::RefreshMail);
+            }
+            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Quests, "📜 Nhiệm vụ");
         });
         ui.separator();
 
@@ -486,6 +507,15 @@ impl DdtankApp {
             LobbyTab::Forge => {
                 self.inventory
                     .ui_forge(ui, &self.worker, self.game_data.as_ref());
+                return;
+            }
+            LobbyTab::Mail => {
+                self.social.ui_mail(ui, &self.worker);
+                return;
+            }
+            LobbyTab::Quests => {
+                self.social
+                    .ui_quests(ui, &self.worker, self.game_data.as_ref());
                 return;
             }
             LobbyTab::Rooms => {}

@@ -712,6 +712,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "ddtank-proto",
+ "flate2",
  "futures-util",
  "md5",
  "quick-xml 0.37.5",

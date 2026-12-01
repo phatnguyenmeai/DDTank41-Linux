@@ -5,6 +5,7 @@ pub mod inventory;
 pub mod login;
 pub mod packet;
 pub mod room;
+pub mod social;
 
 use thiserror::Error;
 
@@ -28,6 +29,10 @@ pub use room::{
     build_room_create, build_room_join, build_room_leave, build_room_list_request,
     build_room_ready, build_room_start, build_scene_chat, parse_room_event, parse_scene_chat,
     room_cmd, ChatMessage, RoomEvent, RoomPlayer, RoomSummary,
+};
+pub use social::{
+    build_mail_delete, build_mail_get_attach, build_quest_finish, parse_quest_update,
+    QuestProgress,
 };
 
 #[derive(Debug, Error)]

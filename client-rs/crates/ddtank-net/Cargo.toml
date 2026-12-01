@@ -7,6 +7,7 @@ version.workspace = true
 [dependencies]
 bytes.workspace = true
 ddtank-proto = { path = "../ddtank-proto" }
+flate2.workspace = true
 futures-util.workspace = true
 md5.workspace = true
 quick-xml.workspace = true

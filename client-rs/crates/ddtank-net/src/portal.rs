@@ -23,6 +23,20 @@ pub struct HttpLoginInfo {
     pub road_key: String,
 }
 
+/// Mail entry returned by `Request/LoadUserMail.ashx`.
+#[derive(Debug, Clone)]
+pub struct MailEntry {
+    pub id: i32,
+    pub title: String,
+    pub content: String,
+    pub sender: String,
+    pub send_time: String,
+    pub gold: i32,
+    pub money: i32,
+    pub has_annex: bool,
+    pub is_read: bool,
+}
+
 /// Game server entry from `Request/ServerList.ashx`.
 #[derive(Debug, Clone)]
 pub struct ServerEntry {
@@ -253,6 +267,35 @@ impl PortalClient {
 
         parse_server_list_xml(&xml)
     }
+
+    /// Fetches the player's inbox from `Request/LoadUserMail.ashx?selfid={player_id}`
+    /// (automatically decompressing zlib responses).
+    pub async fn load_user_mail(&self, player_id: i32) -> Result<Vec<MailEntry>, NetError> {
+        use std::io::Read;
+        let url = self
+            .base_url
+            .join(&format!("Request/LoadUserMail.ashx?selfid={player_id}"))
+            .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
+        let raw = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| NetError::Http(e.to_string()))?
+            .bytes()
+            .await
+            .map_err(|e| NetError::Http(e.to_string()))?;
+
+        let mut dec = flate2::read::ZlibDecoder::new(raw.as_ref());
+        let mut buf = Vec::new();
+        let xml = if dec.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+            String::from_utf8_lossy(&buf).into_owned()
+        } else {
+            String::from_utf8_lossy(&raw).into_owned()
+        };
+
+        parse_mail_list_xml(&xml)
+    }
 }
 
 fn parse_result_xml(xml: &str) -> Result<(bool, String), NetError> {
@@ -373,4 +416,54 @@ fn parse_http_login_xml(xml: &str, road_key: &str) -> Result<Option<HttpLoginInf
     } else {
         Ok(None)
     }
+}
+
+fn parse_mail_list_xml(xml: &str) -> Result<Vec<MailEntry>, NetError> {
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.name().as_ref() == b"Item" => {
+                let mut m = MailEntry {
+                    id: 0,
+                    title: String::new(),
+                    content: String::new(),
+                    sender: String::new(),
+                    send_time: String::new(),
+                    gold: 0,
+                    money: 0,
+                    has_annex: false,
+                    is_read: false,
+                };
+                for attr in e.attributes().flatten() {
+                    let v = attr.unescape_value().unwrap_or_default();
+                    match attr.key.as_ref() {
+                        b"ID" => m.id = v.parse().unwrap_or(0),
+                        b"Title" => m.title = v.into_owned(),
+                        b"Content" => m.content = v.into_owned(),
+                        b"Sender" => m.sender = v.into_owned(),
+                        b"SendTime" => m.send_time = v.into_owned(),
+                        b"Gold" => m.gold = v.parse().unwrap_or(0),
+                        b"Money" => m.money = v.parse().unwrap_or(0),
+                        b"IsRead" => m.is_read = v.eq_ignore_ascii_case("true"),
+                        b"Annex1ID" | b"Annex2ID" | b"Annex3ID" | b"Annex4ID" | b"Annex5ID" => {
+                            if !v.is_empty() && v != "0" {
+                                m.has_annex = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if m.id != 0 {
+                    out.push(m);
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(NetError::Xml(e.to_string())),
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok(out)
 }

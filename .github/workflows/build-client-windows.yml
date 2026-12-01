@@ -1,0 +1,42 @@
+name: Build Windows Rust Client
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "client-rs/**"
+      - ".github/workflows/build-client-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: client-rs
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client-rs
+
+      - name: Run unit tests
+        run: cargo test --workspace
+
+      - name: Build release Windows binaries
+        run: cargo build --release -p ddtank-client -p ddtank-bot -p ddtank-assets
+
+      - name: Upload Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ddtank-rust-client-windows-x64
+          path: |
+            client-rs/target/release/ddtank-client.exe
+            client-rs/target/release/ddtank-bot.exe
+            client-rs/target/release/ddtank-assets.exe
+            client-rs/README.md

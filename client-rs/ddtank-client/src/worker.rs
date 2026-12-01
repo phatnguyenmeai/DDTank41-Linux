@@ -3,15 +3,18 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 use ddtank_data::GameData;
-use ddtank_net::{GameConnection, GameSession, HttpLoginInfo, PortalClient, ServerEntry, TransportMode};
+use ddtank_net::{
+    GameConnection, GameSession, HttpLoginInfo, MailEntry, PortalClient, ServerEntry, TransportMode,
+};
 use ddtank_proto::{
     build_buy_goods, build_change_item_place, build_game_direction, build_game_fire,
     build_game_fly, build_game_load_progress, build_game_move, build_game_skip, build_game_stunt,
-    build_game_take_card, build_item_strengthen, build_room_create, build_room_join,
-    build_room_leave, build_room_list_request, build_room_ready, build_room_start,
-    build_scene_chat, code, code_name, parse_battle_event, parse_grid_goods, parse_login_response,
-    parse_private_info, parse_room_event, parse_scene_chat, BattleEvent, ChatMessage,
-    InventoryUpdate, LoginSummary, PackageOut, PrivateInfoUpdate, RoomEvent,
+    build_game_take_card, build_item_strengthen, build_mail_delete, build_mail_get_attach,
+    build_quest_finish, build_room_create, build_room_join, build_room_leave,
+    build_room_list_request, build_room_ready, build_room_start, build_scene_chat, code,
+    code_name, parse_battle_event, parse_grid_goods, parse_login_response, parse_private_info,
+    parse_quest_update, parse_room_event, parse_scene_chat, BattleEvent, ChatMessage,
+    InventoryUpdate, LoginSummary, PackageOut, PrivateInfoUpdate, QuestProgress, RoomEvent,
 };
 use tokio::sync::mpsc as tokio_mpsc;
 
@@ -82,6 +85,16 @@ pub enum NetCommand {
     StrengthenItem {
         is_consortia: bool,
     },
+    RefreshMail,
+    ClaimMail {
+        mail_id: i32,
+    },
+    DeleteMail {
+        mail_id: i32,
+    },
+    FinishQuest {
+        quest_id: i32,
+    },
     BattleDirection(i32),
     BattleMove {
         x: i32,
@@ -134,6 +147,8 @@ pub enum NetEvent {
     StrengthenResult {
         success: bool,
     },
+    MailList(Vec<MailEntry>),
+    Quests(Vec<QuestProgress>),
     Room(RoomEvent),
     Battle(BattleEvent),
     Chat(ChatMessage),
@@ -238,6 +253,39 @@ impl NetWorker {
                                                 send(NetEvent::Error(e.to_string()));
                                             }
                                         }
+                                        Some(NetCommand::RefreshMail) => {
+                                            if let (Some(p_ref), Some(info)) = (portal.as_ref(), http_info.as_ref()) {
+                                                match p_ref.load_user_mail(info.player_id).await {
+                                                    Ok(mails) => send(NetEvent::MailList(mails)),
+                                                    Err(e) => send(NetEvent::Error(format!("Lỗi tải thư: {e}"))),
+                                                }
+                                            }
+                                        }
+                                        Some(NetCommand::ClaimMail { mail_id }) => {
+                                            if let Err(e) = active_conn.send_packet(&build_mail_get_attach(mail_id, 0)).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            } else if let (Some(p_ref), Some(info)) = (portal.as_ref(), http_info.as_ref()) {
+                                                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                                                if let Ok(mails) = p_ref.load_user_mail(info.player_id).await {
+                                                    send(NetEvent::MailList(mails));
+                                                }
+                                            }
+                                        }
+                                        Some(NetCommand::DeleteMail { mail_id }) => {
+                                            if let Err(e) = active_conn.send_packet(&build_mail_delete(mail_id)).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            } else if let (Some(p_ref), Some(info)) = (portal.as_ref(), http_info.as_ref()) {
+                                                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                                                if let Ok(mails) = p_ref.load_user_mail(info.player_id).await {
+                                                    send(NetEvent::MailList(mails));
+                                                }
+                                            }
+                                        }
+                                        Some(NetCommand::FinishQuest { quest_id }) => {
+                                            if let Err(e) = active_conn.send_packet(&build_quest_finish(quest_id, 0)).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
                                         Some(NetCommand::BattleDirection(dir)) => {
                                             if let Err(e) = active_conn.send_packet(&build_game_direction(dir)).await {
                                                 send(NetEvent::Error(e.to_string()));
@@ -302,6 +350,17 @@ impl NetWorker {
                                                 code::ITEM_STRENGTHEN => {
                                                     let res = p.read_u8().unwrap_or(1);
                                                     send(NetEvent::StrengthenResult { success: res == 0 });
+                                                }
+                                                code::QUEST_UPDATE => match parse_quest_update(&mut p) {
+                                                    Ok(list) => send(NetEvent::Quests(list)),
+                                                    Err(e) => send(NetEvent::PacketLog(format!("QUEST_UPDATE parse err: {e}"))),
+                                                },
+                                                code::MAIL_RESPONSE => {
+                                                    if let (Some(p_ref), Some(info)) = (portal.as_ref(), http_info.as_ref()) {
+                                                        if let Ok(mails) = p_ref.load_user_mail(info.player_id).await {
+                                                            send(NetEvent::MailList(mails));
+                                                        }
+                                                    }
                                                 }
                                                 code::GAME_ROOM_LIST => {
                                                     let _ = active_conn.send_packet(&build_room_list_request(1, 10000)).await;

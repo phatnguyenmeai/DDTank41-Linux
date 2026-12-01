@@ -3,7 +3,7 @@ pub mod transport;
 
 use thiserror::Error;
 
-pub use portal::{GameSession, HttpLoginInfo, PortalClient, ServerEntry};
+pub use portal::{GameSession, HttpLoginInfo, MailEntry, PortalClient, ServerEntry};
 pub use transport::{GameConnection, TransportMode};
 pub use url::Url as PortalUrl;
 
