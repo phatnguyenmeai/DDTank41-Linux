@@ -3,10 +3,10 @@ use std::time::Duration;
 use clap::{Parser, ValueEnum};
 use ddtank_net::{GameConnection, PortalClient, TransportMode};
 use ddtank_proto::{
-    bomb_action, build_game_fire, build_game_load_progress, build_room_create,
-    build_room_list_request, build_room_start, build_scene_chat, code, code_name,
-    parse_battle_event, parse_grid_goods, parse_login_response, parse_private_info,
-    parse_room_event, parse_scene_chat, BattleEvent, PackageOut, RoomEvent,
+    bomb_action, build_game_fire, build_game_load_progress, build_game_mission_start,
+    build_room_create, build_room_list_request, build_room_setup_change, build_room_start,
+    build_scene_chat, code, code_name, parse_battle_event, parse_grid_goods, parse_login_response,
+    parse_private_info, parse_room_event, parse_scene_chat, BattleEvent, PackageOut, RoomEvent,
 };
 use tokio::time::Instant;
 use tracing::{error, info, warn};
@@ -55,13 +55,25 @@ struct Args {
     #[arg(long)]
     nick: Option<String>,
 
-    /// Create a PvP room with this name right after login
+    /// Create a room with this name right after login
     #[arg(long)]
     create_room: Option<String>,
 
     /// Start a 1v1 PvP battle with 1 bot right after creating the room
     #[arg(long)]
     start_battle: bool,
+
+    /// Create a PvE dungeon room (room_type=4), setup map/difficulty, and start it
+    #[arg(long)]
+    start_pve: bool,
+
+    /// PvE dungeon map ID (1=Kiến Ma, 2=Gà Rừng, 3=Bộ Lạc Tà Thần, 4=Pháo Đài Hắc Ám, 5=Hang Rồng)
+    #[arg(long, default_value_t = 1)]
+    pve_map: i32,
+
+    /// PvE difficulty (0=Easy, 1=Normal, 2=Hard, 3=Terror)
+    #[arg(long, default_value_t = 0)]
+    pve_hard: u8,
 
     /// Request PvP room list right after login
     #[arg(long)]
@@ -212,9 +224,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         info!("-> Requested PvP room list");
                     }
                     if let Some(room_name) = &args.create_room {
-                        conn.send_packet(&build_room_create(0, 2, room_name, ""))
+                        let room_type = if args.start_pve { 4 } else { 0 };
+                        conn.send_packet(&build_room_create(room_type, 2, room_name, ""))
                             .await?;
-                        info!("-> Requested create PvP room '{room_name}'");
+                        info!("-> Requested create room '{room_name}' (room_type={room_type})");
                     }
                     if let Some(msg) = &args.chat {
                         conn.send_packet(&build_scene_chat(5, false, &http_info.nickname, msg))
@@ -234,8 +247,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 Ok(RoomEvent::Created(r)) => {
-                    info!("<- ROOM CREATED: #{} '{}' ({}/{})", r.room_id, r.name, r.player_count, r.places_count);
-                    if args.start_battle {
+                    info!("<- ROOM CREATED: #{} '{}' ({}/{}, type={})", r.room_id, r.name, r.player_count, r.places_count, r.room_type);
+                    if args.start_pve {
+                        conn.send_packet(&build_room_setup_change(
+                            args.pve_map,
+                            4,
+                            &r.name,
+                            "",
+                            2,
+                            args.pve_hard,
+                        ))
+                        .await?;
+                        info!(
+                            "-> Sent GAME_ROOM_SETUP_CHANGE (map_id={}, hard={})",
+                            args.pve_map, args.pve_hard
+                        );
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        conn.send_packet(&build_room_start(0)).await?;
+                        info!("-> Sent GAME_START (PvE)");
+                    } else if args.start_battle {
                         conn.send_packet(&build_room_start(1)).await?;
                         info!("-> Sent GAME_START (bot_count=1)");
                     }
@@ -343,6 +373,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Ok(BattleEvent::TakeCard { is_auto, index, template_id, count }) => {
                     info!("<- BATTLE TAKE_CARD idx={index} item={template_id} x{count} (auto={is_auto})");
+                }
+                Ok(BattleEvent::AddLiving {
+                    living_id,
+                    name,
+                    x,
+                    y,
+                    blood,
+                    max_blood,
+                    team,
+                    ..
+                }) => {
+                    info!(
+                        "<- BATTLE ADD_LIVING id={living_id} '{name}' team={team} pos=({x},{y}) hp={blood}/{max_blood}"
+                    );
+                }
+                Ok(BattleEvent::LivingMoveTo {
+                    living_id,
+                    to_x,
+                    to_y,
+                }) => {
+                    info!("<- BATTLE LIVING_MOVETO id={living_id} -> ({to_x},{to_y})");
+                }
+                Ok(BattleEvent::LivingSay { living_id, message }) => {
+                    info!("<- BATTLE LIVING_SAY id={living_id}: '{message}'");
+                }
+                Ok(BattleEvent::MissionInfo {
+                    name,
+                    description,
+                    session_id,
+                    total_missions,
+                    total_turn,
+                    total_count,
+                    ..
+                }) => {
+                    info!(
+                        "<- BATTLE MISSION_INFO [{session_id}/{total_missions}] '{name}': {description} (count={total_count}, max_turn={total_turn})"
+                    );
+                }
+                Ok(BattleEvent::MissionPrepare) => {
+                    info!("<- BATTLE MISSION_PREPARE -> sending GAME_MISSION_START");
+                    conn.send_packet(&build_game_mission_start()).await?;
+                }
+                Ok(BattleEvent::MissionOver) => {
+                    info!("<- BATTLE MISSION_OVER");
                 }
                 Ok(BattleEvent::GameOver { results }) => {
                     info!("<- BATTLE GAME_OVER ({} results)", results.len());

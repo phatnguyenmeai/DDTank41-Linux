@@ -17,11 +17,21 @@ pub mod tank_cmd {
     pub const STUNT: u8 = 15;
     pub const LOAD: u8 = 16;
     pub const AIRPLANE: u8 = 40;
+    pub const LIVING_MOVETO: u8 = 55;
+    pub const LIVING_FALLING: u8 = 56;
+    pub const LIVING_JUMP: u8 = 57;
+    pub const LIVING_BEAT: u8 = 58;
+    pub const LIVING_SAY: u8 = 59;
+    pub const ADD_LIVING: u8 = 64;
     pub const TAKE_CARD: u8 = 98;
     pub const START_GAME: u8 = 99;
     pub const GAME_OVER: u8 = 100;
     pub const GAME_CREATE: u8 = 101;
     pub const GAME_LOAD: u8 = 103;
+    pub const GAME_MISSION_OVER: u8 = 112;
+    pub const GAME_MISSION_INFO: u8 = 113;
+    pub const GAME_ALL_MISSION_OVER: u8 = 115;
+    pub const GAME_MISSION_PREPARE: u8 = 116;
 }
 
 /// Bomb action types (`Game.Logic.Phy.Actions.ActionType`).
@@ -41,6 +51,8 @@ pub struct BattlePlayerInit {
     pub player_id: i32,
     pub living_id: i32,
     pub nickname: String,
+    pub sex: bool,
+    pub style: String,
     pub team: i32,
     pub grade: i32,
     pub fight_power: i32,
@@ -167,10 +179,50 @@ pub enum BattleEvent {
         template_id: i32,
         count: i32,
     },
+    AddLiving {
+        living_id: i32,
+        kind: u8,
+        name: String,
+        model_id: String,
+        x: i32,
+        y: i32,
+        blood: i32,
+        max_blood: i32,
+        team: i32,
+        direction: i32,
+    },
+    LivingMoveTo {
+        living_id: i32,
+        to_x: i32,
+        to_y: i32,
+    },
+    LivingSay {
+        living_id: i32,
+        message: String,
+    },
+    MissionInfo {
+        id: i32,
+        name: String,
+        description: String,
+        title: String,
+        total_missions: i32,
+        session_id: i32,
+        total_turn: i32,
+        total_count: i32,
+    },
+    MissionPrepare,
+    MissionOver,
     GameOver {
         results: Vec<PlayerBattleResult>,
     },
     Other(u8),
+}
+
+/// Signals readiness for the next PvE mission stage (`GAME_MISSION_START`, code 82).
+pub fn build_game_mission_start() -> PackageOut {
+    let mut pkt = PackageOut::new(code::GAME_MISSION_START);
+    pkt.write_bool(true);
+    pkt
 }
 
 /// Sends battle loading progress (0..=100).
@@ -267,9 +319,9 @@ pub fn parse_battle_event(pkt: &mut PackageIn) -> Result<BattleEvent, ProtoError
                 let _is_viewer = pkt.read_bool()?;
                 let _vip_type = pkt.read_u8()?;
                 let _vip_level = pkt.read_i32()?;
-                let _sex = pkt.read_bool()?;
+                let sex = pkt.read_bool()?;
                 let _hide = pkt.read_i32()?;
-                let _style = pkt.read_utf()?;
+                let style = pkt.read_utf()?;
                 let _colors = pkt.read_utf()?;
                 let _skin = pkt.read_utf()?;
                 let grade = pkt.read_i32()?;
@@ -328,6 +380,8 @@ pub fn parse_battle_event(pkt: &mut PackageIn) -> Result<BattleEvent, ProtoError
                     player_id,
                     living_id,
                     nickname,
+                    sex,
+                    style,
                     team,
                     grade,
                     fight_power,
@@ -540,6 +594,74 @@ pub fn parse_battle_event(pkt: &mut PackageIn) -> Result<BattleEvent, ProtoError
                 blood,
                 delta,
             })
+        }
+        tank_cmd::ADD_LIVING => {
+            let kind = pkt.read_u8()?;
+            let living_id = pkt.read_i32()?;
+            let name = pkt.read_utf()?;
+            let model_id = pkt.read_utf()?;
+            let _action = pkt.read_utf()?;
+            let x = pkt.read_i32()?;
+            let y = pkt.read_i32()?;
+            let blood = pkt.read_i32()?;
+            let max_blood = pkt.read_i32()?;
+            let team = pkt.read_i32()?;
+            let dir_byte = pkt.read_u8()? as i8;
+            Ok(BattleEvent::AddLiving {
+                living_id,
+                kind,
+                name,
+                model_id,
+                x,
+                y,
+                blood,
+                max_blood,
+                team,
+                direction: if dir_byte >= 0 { 1 } else { -1 },
+            })
+        }
+        tank_cmd::LIVING_MOVETO => {
+            let living_id = pkt.param1;
+            let _from_x = pkt.read_i32()?;
+            let _from_y = pkt.read_i32()?;
+            let to_x = pkt.read_i32()?;
+            let to_y = pkt.read_i32()?;
+            Ok(BattleEvent::LivingMoveTo {
+                living_id,
+                to_x,
+                to_y,
+            })
+        }
+        tank_cmd::LIVING_SAY => {
+            let living_id = pkt.param1;
+            let message = pkt.read_utf()?;
+            Ok(BattleEvent::LivingSay { living_id, message })
+        }
+        tank_cmd::GAME_MISSION_INFO => {
+            let id = pkt.read_i32()?;
+            let name = pkt.read_utf()?;
+            let _success = pkt.read_utf()?;
+            let _failure = pkt.read_utf()?;
+            let description = pkt.read_utf()?;
+            let title = pkt.read_utf()?;
+            let total_missions = pkt.read_i32()?;
+            let session_id = pkt.read_i32()?;
+            let total_turn = pkt.read_i32()?;
+            let total_count = pkt.read_i32()?;
+            Ok(BattleEvent::MissionInfo {
+                id,
+                name,
+                description,
+                title,
+                total_missions,
+                session_id,
+                total_turn,
+                total_count,
+            })
+        }
+        tank_cmd::GAME_MISSION_PREPARE => Ok(BattleEvent::MissionPrepare),
+        tank_cmd::GAME_MISSION_OVER | tank_cmd::GAME_ALL_MISSION_OVER => {
+            Ok(BattleEvent::MissionOver)
         }
         tank_cmd::TAKE_CARD => {
             let is_auto = pkt.read_bool()?;

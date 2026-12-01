@@ -7,6 +7,7 @@ use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Vec2,
 };
 
+use crate::avatar::AvatarCache;
 use crate::worker::{NetCommand, NetWorker, RgbaBitmap};
 
 #[derive(Debug, Clone)]
@@ -15,6 +16,9 @@ pub struct Fighter {
     #[allow(dead_code)]
     pub player_id: i32,
     pub nickname: String,
+    pub sex: bool,
+    pub style: String,
+    pub is_npc: bool,
     pub team: i32,
     pub x: f32,
     pub y: f32,
@@ -72,6 +76,9 @@ pub struct BattleState {
     pub game_over: bool,
     pub results: Vec<PlayerBattleResult>,
     flipped_cards: HashMap<u8, FlippedCard>,
+    // M8 PvE mission banner & NPC speech bubbles
+    pub mission_banner: Option<String>,
+    speech_bubbles: HashMap<i32, (String, Instant)>,
     pub log: VecDeque<String>,
 }
 
@@ -101,6 +108,8 @@ impl Default for BattleState {
             game_over: false,
             results: Vec::new(),
             flipped_cards: HashMap::new(),
+            mission_banner: None,
+            speech_bubbles: HashMap::new(),
             log: VecDeque::with_capacity(60),
         }
     }
@@ -204,6 +213,8 @@ impl BattleState {
                 self.back_tex = None;
                 self.fore_tex = None;
                 self.fore_bitmap = None;
+                self.mission_banner = None;
+                self.speech_bubbles.clear();
                 for p in players {
                     if my_player_id == Some(p.player_id) {
                         self.my_living_id = Some(p.living_id);
@@ -214,6 +225,9 @@ impl BattleState {
                             living_id: p.living_id,
                             player_id: p.player_id,
                             nickname: p.nickname,
+                            sex: p.sex,
+                            style: p.style,
+                            is_npc: false,
                             team: p.team,
                             x: 400.0,
                             y: 400.0,
@@ -254,6 +268,9 @@ impl BattleState {
                         living_id: f.living_id,
                         player_id: f.living_id,
                         nickname: format!("Fighter #{}", f.living_id),
+                        sex: true,
+                        style: String::new(),
+                        is_npc: false,
                         team: f.team,
                         x: f.x as f32,
                         y: f.y as f32,
@@ -416,6 +433,75 @@ impl BattleState {
                     },
                 );
             }
+            BattleEvent::AddLiving {
+                living_id,
+                name,
+                x,
+                y,
+                blood,
+                max_blood,
+                team,
+                direction,
+                ..
+            } => {
+                self.push_log(format!("Xuất hiện quái/boss: {name} (HP {blood}/{max_blood})"));
+                self.fighters.insert(
+                    living_id,
+                    Fighter {
+                        living_id,
+                        player_id: living_id,
+                        nickname: name,
+                        sex: true,
+                        style: String::new(),
+                        is_npc: true,
+                        team,
+                        x: x as f32,
+                        y: y as f32,
+                        direction,
+                        blood,
+                        max_blood: max_blood.max(1),
+                        energy: 0,
+                        dander: 0,
+                        is_living: blood > 0,
+                    },
+                );
+            }
+            BattleEvent::LivingMoveTo {
+                living_id,
+                to_x,
+                to_y,
+            } => {
+                if let Some(f) = self.fighters.get_mut(&living_id) {
+                    f.x = to_x as f32;
+                    f.y = to_y as f32;
+                }
+            }
+            BattleEvent::LivingSay { living_id, message } => {
+                self.speech_bubbles
+                    .insert(living_id, (message.clone(), Instant::now()));
+                self.push_log(format!("[#{living_id}]: {message}"));
+            }
+            BattleEvent::MissionInfo {
+                name,
+                description,
+                session_id,
+                total_missions,
+                total_turn,
+                total_count,
+                ..
+            } => {
+                let banner = format!(
+                    "Ải {session_id}/{total_missions}: {name} — {description} (Mục tiêu: {total_count}, Lượt tối đa: {total_turn})"
+                );
+                self.push_log(banner.clone());
+                self.mission_banner = Some(banner);
+            }
+            BattleEvent::MissionPrepare => {
+                self.push_log("Đang chuẩn bị sang ải tiếp theo...".into());
+            }
+            BattleEvent::MissionOver => {
+                self.push_log("Hoàn thành ải PvE!".into());
+            }
             BattleEvent::GameOver { results } => {
                 self.game_over = true;
                 self.results = results;
@@ -433,13 +519,20 @@ impl BattleState {
         ctx: &egui::Context,
         worker: &NetWorker,
         game_data: Option<&GameData>,
+        avatars: &mut AvatarCache,
     ) -> bool {
         self.sync_textures(ctx);
 
         let now = Instant::now();
         self.shots
             .retain(|s| now.duration_since(s.started_at).as_secs_f32() < s.duration_s + 0.5);
-        if !self.shots.is_empty() || self.charging || self.turn_deadline.is_some() {
+        self.speech_bubbles
+            .retain(|_, (_, ts)| now.duration_since(*ts).as_secs_f32() < 4.0);
+        if !self.shots.is_empty()
+            || !self.speech_bubbles.is_empty()
+            || self.charging
+            || self.turn_deadline.is_some()
+        {
             ctx.request_repaint();
         }
 
@@ -469,6 +562,10 @@ impl BattleState {
                 ui.label("Đang chờ lượt đối thủ...");
             }
         });
+
+        if let Some(banner) = &self.mission_banner {
+            ui.colored_label(Color32::from_rgb(255, 220, 120), banner);
+        }
 
         // 2D Battle Canvas
         let avail = Vec2::new(ui.available_width(), 340.0);
@@ -506,11 +603,13 @@ impl BattleState {
             }
         }
 
-        // Fighters
+        // Fighters (paper-doll sprites for players, stylized markers for NPCs/fallback)
         for f in self.fighters.values() {
             let pos = to_screen(f.x, f.y);
             let color = if !f.is_living {
                 Color32::GRAY
+            } else if f.is_npc {
+                Color32::from_rgb(230, 130, 40)
             } else if f.team == 1 {
                 Color32::from_rgb(70, 170, 255)
             } else {
@@ -518,25 +617,52 @@ impl BattleState {
             };
 
             if f.living_id == self.active_living_id && !self.game_over {
-                painter.circle_stroke(pos, 16.0, Stroke::new(2.0_f32, Color32::YELLOW));
+                painter.circle_stroke(pos, 22.0, Stroke::new(2.0_f32, Color32::YELLOW));
             }
-            painter.circle_filled(pos, 10.0, color);
+
+            let mut drew_sprite = false;
+            if !f.is_npc {
+                if let Some(tex) = avatars.get_or_request(&f.style, f.sex, worker) {
+                    let sprite_h = 48.0;
+                    let sprite_w = sprite_h * (250.0 / 312.0);
+                    let sprite_rect = Rect::from_min_size(
+                        Pos2::new(pos.x - sprite_w * 0.5, pos.y - sprite_h + 6.0),
+                        Vec2::new(sprite_w, sprite_h),
+                    );
+                    let sprite_uv = if f.direction >= 0 {
+                        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
+                    } else {
+                        Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0))
+                    };
+                    let tint = if f.is_living {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_rgba_unmultiplied(150, 150, 150, 140)
+                    };
+                    painter.image(tex.id(), sprite_rect, sprite_uv, tint);
+                    drew_sprite = true;
+                }
+            }
+            if !drew_sprite {
+                painter.circle_filled(pos, if f.is_npc { 13.0 } else { 10.0 }, color);
+            }
 
             // Facing indicator / aim vector
             if Some(f.living_id) == self.my_living_id && f.is_living {
                 let rad = (self.aim_angle as f32).to_radians();
                 let dir_f = f.direction as f32;
-                let end = Pos2::new(pos.x + dir_f * rad.cos() * 28.0, pos.y - rad.sin() * 28.0);
+                let end = Pos2::new(pos.x + dir_f * rad.cos() * 32.0, pos.y - rad.sin() * 32.0);
                 painter.line_segment([pos, end], Stroke::new(2.5_f32, Color32::WHITE));
-            } else if f.is_living {
+            } else if f.is_living && !drew_sprite {
                 let end = Pos2::new(pos.x + f.direction as f32 * 14.0, pos.y - 4.0);
                 painter.line_segment([pos, end], Stroke::new(2.0_f32, Color32::LIGHT_GRAY));
             }
 
             // HP bar
             let hp_ratio = (f.blood.max(0) as f32 / f.max_blood.max(1) as f32).clamp(0.0, 1.0);
-            let bar_w = 42.0;
-            let bar_min = Pos2::new(pos.x - bar_w * 0.5, pos.y - 24.0);
+            let bar_w = 46.0;
+            let bar_top = if drew_sprite { pos.y - 48.0 } else { pos.y - 24.0 };
+            let bar_min = Pos2::new(pos.x - bar_w * 0.5, bar_top);
             painter.rect_filled(
                 Rect::from_min_size(bar_min, Vec2::new(bar_w, 5.0)),
                 1.0,
@@ -548,12 +674,24 @@ impl BattleState {
                 Color32::from_rgb(80, 220, 90),
             );
             painter.text(
-                Pos2::new(pos.x, pos.y - 34.0),
+                Pos2::new(pos.x, bar_top - 10.0),
                 egui::Align2::CENTER_CENTER,
                 format!("{} ({})", f.nickname, f.blood),
                 egui::FontId::proportional(11.0),
                 Color32::WHITE,
             );
+            if let Some((msg, _)) = self.speech_bubbles.get(&f.living_id) {
+                let bubble_pos = Pos2::new(pos.x, bar_top - 26.0);
+                let galley = painter.layout_no_wrap(
+                    msg.clone(),
+                    egui::FontId::proportional(11.0),
+                    Color32::BLACK,
+                );
+                let pad = Vec2::new(6.0, 3.0);
+                let bg_rect = Rect::from_center_size(bubble_pos, galley.size() + pad * 2.0);
+                painter.rect_filled(bg_rect, 4.0, Color32::from_rgba_unmultiplied(255, 250, 220, 235));
+                painter.galley(bg_rect.min + pad, galley, Color32::BLACK);
+            }
         }
 
         // Animated shots & explosions

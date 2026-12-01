@@ -8,11 +8,12 @@ use ddtank_net::{
 };
 use ddtank_proto::{
     build_buy_goods, build_change_item_place, build_game_direction, build_game_fire,
-    build_game_fly, build_game_load_progress, build_game_move, build_game_skip, build_game_stunt,
-    build_game_take_card, build_item_strengthen, build_mail_delete, build_mail_get_attach,
-    build_quest_finish, build_room_create, build_room_join, build_room_leave,
-    build_room_list_request, build_room_ready, build_room_start, build_scene_chat, code,
-    code_name, parse_battle_event, parse_grid_goods, parse_login_response, parse_private_info,
+    build_game_fly, build_game_load_progress, build_game_mission_start, build_game_move,
+    build_game_skip, build_game_stunt, build_game_take_card, build_item_strengthen,
+    build_mail_delete, build_mail_get_attach, build_quest_finish, build_room_create,
+    build_room_join, build_room_leave, build_room_list_request, build_room_ready,
+    build_room_setup_change, build_room_start, build_scene_chat, code, code_name,
+    parse_battle_event, parse_grid_goods, parse_login_response, parse_private_info,
     parse_quest_update, parse_room_event, parse_scene_chat, BattleEvent, ChatMessage,
     InventoryUpdate, LoginSummary, PackageOut, PrivateInfoUpdate, QuestProgress, RoomEvent,
 };
@@ -56,6 +57,13 @@ pub enum NetCommand {
         password: String,
         room_type: u8,
     },
+    SetupRoom {
+        map_id: i32,
+        room_type: u8,
+        name: String,
+        password: String,
+        hard_level: u8,
+    },
     JoinRoom {
         hall_type: i32,
         room_id: i32,
@@ -95,6 +103,12 @@ pub enum NetCommand {
     FinishQuest {
         quest_id: i32,
     },
+    LoadBgm(String),
+    LoadAvatar {
+        key: String,
+        style: String,
+        male: bool,
+    },
     BattleDirection(i32),
     BattleMove {
         x: i32,
@@ -131,6 +145,15 @@ pub enum NetEvent {
         maps: usize,
         balls: usize,
         data: GameData,
+    },
+    SfxBankLoaded(Vec<u8>),
+    BgmLoaded {
+        track_id: String,
+        bytes: Vec<u8>,
+    },
+    AvatarLoaded {
+        key: String,
+        bitmap: RgbaBitmap,
     },
     MapAssets {
         map_id: i32,
@@ -203,6 +226,12 @@ impl NetWorker {
                                         }
                                         Some(NetCommand::CreateRoom { name, password, room_type }) => {
                                             let pkt = build_room_create(room_type, 2, &name, &password);
+                                            if let Err(e) = active_conn.send_packet(&pkt).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
+                                        Some(NetCommand::SetupRoom { map_id, room_type, name, password, hard_level }) => {
+                                            let pkt = build_room_setup_change(map_id, room_type, &name, &password, 2, hard_level);
                                             if let Err(e) = active_conn.send_packet(&pkt).await {
                                                 send(NetEvent::Error(e.to_string()));
                                             }
@@ -284,6 +313,28 @@ impl NetWorker {
                                         Some(NetCommand::FinishQuest { quest_id }) => {
                                             if let Err(e) = active_conn.send_packet(&build_quest_finish(quest_id, 0)).await {
                                                 send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
+                                        Some(NetCommand::LoadBgm(track_id)) => {
+                                            if let Some(p_ref) = portal.as_ref() {
+                                                if let Some(bytes) = fetch_cached_bytes(
+                                                    p_ref.base_url(),
+                                                    &format!("resource/sound/{track_id}.flv"),
+                                                    &PathBuf::from(format!("cache/sound/{track_id}.flv")),
+                                                )
+                                                .await
+                                                {
+                                                    send(NetEvent::BgmLoaded { track_id, bytes });
+                                                }
+                                            }
+                                        }
+                                        Some(NetCommand::LoadAvatar { key, style, male }) => {
+                                            if let Some(p_ref) = portal.as_ref() {
+                                                if let Some(bitmap) =
+                                                    fetch_composite_avatar(p_ref.base_url(), &style, male).await
+                                                {
+                                                    send(NetEvent::AvatarLoaded { key, bitmap });
+                                                }
                                             }
                                         }
                                         Some(NetCommand::BattleDirection(dir)) => {
@@ -383,6 +434,11 @@ impl NetWorker {
                                                             }
                                                             let _ = active_conn
                                                                 .send_packet(&build_game_load_progress(100))
+                                                                .await;
+                                                        }
+                                                        if matches!(evt, BattleEvent::MissionPrepare) {
+                                                            let _ = active_conn
+                                                                .send_packet(&build_game_mission_start())
                                                                 .await;
                                                         }
                                                         send(NetEvent::Battle(evt));
@@ -589,6 +645,50 @@ async fn fetch_servers_and_data(
         }
         Err(e) => send(NetEvent::PacketLog(format!("Cảnh báo: không tải được XML: {e}"))),
     }
+
+    if let Some(swf_bytes) = fetch_cached_bytes(
+        portal.base_url(),
+        "flash/audio.swf",
+        &PathBuf::from("cache/sound/audio.swf"),
+    )
+    .await
+    {
+        send(NetEvent::SfxBankLoaded(swf_bytes));
+    }
+    if let Some(bgm_bytes) = fetch_cached_bytes(
+        portal.base_url(),
+        "resource/sound/062.flv",
+        &PathBuf::from("cache/sound/062.flv"),
+    )
+    .await
+    {
+        send(NetEvent::BgmLoaded {
+            track_id: "062".into(),
+            bytes: bgm_bytes,
+        });
+    }
+}
+
+async fn fetch_cached_bytes(
+    base_url: &ddtank_net::PortalUrl,
+    rel_path: &str,
+    cache_path: &PathBuf,
+) -> Option<Vec<u8>> {
+    if cache_path.exists() {
+        return std::fs::read(cache_path).ok();
+    }
+    let http = reqwest::Client::new();
+    let url = base_url.join(rel_path).ok()?;
+    let resp = http.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().await.ok()?.to_vec();
+    if let Some(parent) = cache_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(cache_path, &bytes);
+    Some(bytes)
 }
 
 async fn fetch_map_bitmaps(
@@ -636,4 +736,29 @@ async fn fetch_cached_image(
         height,
         pixels: img.into_raw(),
     })
+}
+
+async fn fetch_composite_avatar(
+    base_url: &ddtank_net::PortalUrl,
+    style: &str,
+    male: bool,
+) -> Option<RgbaBitmap> {
+    let http = reqwest::Client::new();
+    let candidate_layers = crate::avatar::style_layer_candidates(style, male);
+    let mut bitmaps = Vec::new();
+    for candidates in candidate_layers {
+        for rel in candidates {
+            let safe_rel = rel.replace('/', "_");
+            let cache_path = PathBuf::from(format!("cache/equip/{safe_rel}"));
+            if let Some(bmp) = fetch_cached_image(&http, base_url, &rel, &cache_path).await {
+                bitmaps.push(bmp);
+                break;
+            }
+        }
+    }
+    if bitmaps.is_empty() {
+        None
+    } else {
+        Some(crate::avatar::composite_layers(&bitmaps))
+    }
 }

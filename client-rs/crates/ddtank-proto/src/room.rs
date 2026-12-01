@@ -56,6 +56,7 @@ pub struct RoomPlayer {
     pub nickname: String,
     pub vip_level: i32,
     pub sex: bool,
+    pub style: String,
     pub weapon_template_id: i32,
 }
 
@@ -146,6 +147,31 @@ pub fn build_room_ready(ready: bool) -> PackageOut {
     let mut pkt = PackageOut::new(code::GAME_ROOM);
     pkt.write_i32(room_cmd::PLAYER_STATE_CHANGE as i32);
     pkt.write_u8(u8::from(ready));
+    pkt
+}
+
+/// Updates room map, mode, and difficulty (host only, `GAME_ROOM_SETUP_CHANGE = 2`).
+///
+/// For PvE (`room_type = 4`): `hard_level` is `0` = Easy, `1` = Normal, `2` = Hard, `3` = Terror.
+pub fn build_room_setup_change(
+    map_id: i32,
+    room_type: u8,
+    name: &str,
+    password: &str,
+    time_mode: u8,
+    hard_level: u8,
+) -> PackageOut {
+    let mut pkt = PackageOut::new(code::GAME_ROOM);
+    pkt.write_i32(room_cmd::SETUP_CHANGE as i32);
+    pkt.write_i32(map_id);
+    pkt.write_u8(room_type);
+    pkt.write_bool(false); // isOpenBoss
+    pkt.write_utf(password);
+    pkt.write_utf(name);
+    pkt.write_u8(time_mode);
+    pkt.write_u8(hard_level);
+    pkt.write_i32(0); // levelLimits
+    pkt.write_bool(false); // isCrosszone
     pkt
 }
 
@@ -240,7 +266,7 @@ pub fn parse_room_event(pkt: &mut PackageIn) -> Result<RoomEvent, ProtoError> {
             let _vip_type = pkt.read_u8()?;
             let vip_level = pkt.read_i32()?;
             let sex = pkt.read_bool()?;
-            let _style = pkt.read_utf()?;
+            let style = pkt.read_utf()?;
             let _colors = pkt.read_utf()?;
             let _skin = pkt.read_utf()?;
             let weapon_template_id = pkt.read_i32()?;
@@ -252,6 +278,7 @@ pub fn parse_room_event(pkt: &mut PackageIn) -> Result<RoomEvent, ProtoError> {
                 nickname,
                 vip_level,
                 sex,
+                style,
                 weapon_template_id,
             }))
         }

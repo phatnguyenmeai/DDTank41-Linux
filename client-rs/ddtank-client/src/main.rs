@@ -1,3 +1,4 @@
+mod avatar;
 mod battle;
 mod config;
 mod inventory;
@@ -6,11 +7,13 @@ mod worker;
 
 use std::collections::VecDeque;
 
+use ddtank_audio::AudioEngine;
 use ddtank_data::GameData;
 use ddtank_net::{HttpLoginInfo, ServerEntry, TransportMode};
 use ddtank_proto::{BattleEvent, ChatMessage, LoginSummary, RoomEvent, RoomPlayer, RoomSummary};
 use eframe::egui;
 
+use crate::avatar::AvatarCache;
 use crate::battle::BattleState;
 use crate::config::{ClientConfig, SavedTransport};
 use crate::inventory::InventoryState;
@@ -45,6 +48,7 @@ enum Screen {
 
 struct DdtankApp {
     cfg: ClientConfig,
+    audio: AudioEngine,
     worker: NetWorker,
     screen: Screen,
     auth_tab: AuthTab,
@@ -71,11 +75,14 @@ struct DdtankApp {
     room_states: Vec<u8>,
     is_ready: bool,
     bot_count: i32,
+    pve_map_id: i32,
+    pve_hard_level: u8,
     chat_input: String,
     chat_log: VecDeque<ChatMessage>,
     lobby_tab: LobbyTab,
     inventory: InventoryState,
     social: SocialState,
+    avatars: AvatarCache,
     battle: BattleState,
     packet_log: VecDeque<String>,
 }
@@ -85,9 +92,11 @@ impl DdtankApp {
         let ctx = cc.egui_ctx.clone();
         let worker = NetWorker::spawn(move || ctx.request_repaint());
         let cfg = ClientConfig::load();
+        let audio = AudioEngine::new(cfg.bgm_volume, cfg.sfx_volume, cfg.muted);
         let nickname = cfg.username.clone();
         Self {
             cfg,
+            audio,
             worker,
             screen: Screen::Auth,
             auth_tab: AuthTab::Login,
@@ -113,11 +122,14 @@ impl DdtankApp {
             room_states: Vec::new(),
             is_ready: false,
             bot_count: 1,
+            pve_map_id: 1,
+            pve_hard_level: 0,
             chat_input: String::new(),
             chat_log: VecDeque::with_capacity(100),
             lobby_tab: LobbyTab::Rooms,
             inventory: InventoryState::default(),
             social: SocialState::default(),
+            avatars: AvatarCache::default(),
             battle: BattleState::default(),
             packet_log: VecDeque::with_capacity(200),
         }
@@ -166,6 +178,17 @@ impl DdtankApp {
                     self.data_counts = Some((items, maps, balls));
                     self.game_data = Some(data);
                     self.status = format!("Đã tải dữ liệu game: {items} vật phẩm, {maps} bản đồ, {balls} loại đạn.");
+                }
+                NetEvent::SfxBankLoaded(bytes) => {
+                    let n = self.audio.load_sfx_swf(&bytes);
+                    self.push_log(format!("Audio: đã nạp {n} hiệu ứng SFX từ audio.swf"));
+                }
+                NetEvent::BgmLoaded { track_id, bytes } => {
+                    self.audio.play_bgm_flv(&track_id, &bytes);
+                    self.push_log(format!("Audio: phát nhạc nền #{track_id}"));
+                }
+                NetEvent::AvatarLoaded { key, bitmap } => {
+                    self.avatars.insert_bitmap(key, bitmap);
                 }
                 NetEvent::Connected { mode, port } => {
                     self.active_transport = Some((mode, port));
@@ -248,8 +271,39 @@ impl DdtankApp {
                     self.battle.set_map_assets(map_id, back, fore);
                 }
                 NetEvent::Battle(evt) => {
-                    if matches!(evt, BattleEvent::GameCreate { .. } | BattleEvent::GameLoad { .. }) {
-                        self.screen = Screen::Battle;
+                    match &evt {
+                        BattleEvent::GameCreate { .. } => {
+                            self.screen = Screen::Battle;
+                        }
+                        BattleEvent::GameLoad { map_id, .. } => {
+                            self.screen = Screen::Battle;
+                            if let Some(music) = self
+                                .game_data
+                                .as_ref()
+                                .and_then(|d| d.maps.get(map_id))
+                                .map(|m| m.back_music.trim())
+                                .filter(|m| !m.is_empty())
+                            {
+                                if self.audio.current_bgm() != Some(music) {
+                                    self.worker.send(NetCommand::LoadBgm(music.to_string()));
+                                }
+                            }
+                        }
+                        BattleEvent::Fire { bombs, .. } => {
+                            if let Some(first) = bombs.first() {
+                                if let Some(ball) = self
+                                    .game_data
+                                    .as_ref()
+                                    .and_then(|d| d.balls.get(&first.ball_id))
+                                {
+                                    self.audio.play_sfx(&ball.shoot_sound);
+                                    self.audio.play_sfx(&ball.bomb_sound);
+                                } else {
+                                    self.audio.play_sfx("114");
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                     let my_id = self.http_info.as_ref().map(|i| i.player_id);
                     self.battle.apply_event(evt, my_id, self.game_data.as_ref());
@@ -466,14 +520,21 @@ impl DdtankApp {
 
         if let Some(p) = &self.player {
             ui.horizontal(|ui| {
-                ui.label(format!("Lực chiến: {}", p.fight_power));
-                ui.label(format!("| Vàng: {}", p.gold));
-                ui.label(format!("| Xu: {}", p.money));
-                ui.label(format!("| VIP: {}", p.vip_level));
-                ui.label(format!(
-                    "| Công/Thủ/Nhanh/May: {}/{}/{}/{}",
-                    p.attack, p.defence, p.agility, p.luck
-                ));
+                if let Some(tex) = self.avatars.get_or_request(&p.style, p.sex, &self.worker) {
+                    ui.image((tex.id(), egui::Vec2::new(40.0, 50.0)));
+                }
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("Lực chiến: {}", p.fight_power));
+                        ui.label(format!("| Vàng: {}", p.gold));
+                        ui.label(format!("| Xu: {}", p.money));
+                        ui.label(format!("| VIP: {}", p.vip_level));
+                    });
+                    ui.label(format!(
+                        "Công/Thủ/Nhanh/May: {}/{}/{}/{}",
+                        p.attack, p.defence, p.agility, p.luck
+                    ));
+                });
             });
         }
 
@@ -553,6 +614,13 @@ impl DdtankApp {
                     room_type: 0,
                 });
             }
+            if ui.button("Tạo phòng PvE").clicked() {
+                self.worker.send(NetCommand::CreateRoom {
+                    name: self.new_room_name.clone(),
+                    password: self.new_room_pass.clone(),
+                    room_type: 4,
+                });
+            }
         });
 
         egui::ScrollArea::vertical()
@@ -560,7 +628,7 @@ impl DdtankApp {
             .max_height(150.0)
             .show(ui, |ui| {
                 if self.rooms.is_empty() {
-                    ui.label("Chưa có phòng nào. Hãy bấm 'Tạo phòng PvP' hoặc 'Làm mới'.");
+                    ui.label("Chưa có phòng nào. Hãy bấm 'Tạo phòng PvP', 'Tạo phòng PvE' hoặc 'Làm mới'.");
                 } else {
                     let hall = self.hall_type;
                     let rooms = self.rooms.clone();
@@ -630,9 +698,11 @@ impl DdtankApp {
     }
 
     fn ui_room(&mut self, ui: &mut egui::Ui) {
+        let is_pve = self.current_room.as_ref().is_some_and(|r| r.room_type == 4);
         ui.horizontal(|ui| {
             if let Some(r) = &self.current_room {
-                ui.heading(format!("Phòng #{} — {}", r.room_id, r.name));
+                let tag = if is_pve { " [PvE]" } else { " [PvP]" };
+                ui.heading(format!("Phòng #{}{} — {}", r.room_id, tag, r.name));
             } else {
                 ui.heading("Phòng chờ");
             }
@@ -642,25 +712,90 @@ impl DdtankApp {
         });
         ui.separator();
 
-        ui.strong("Người chơi trong phòng:");
-        for p in &self.room_players {
-            let st = self.room_states.get(p.slot as usize).copied().unwrap_or(0);
-            let st_text = match st {
-                2 => "Chủ phòng",
-                1 => "Sẵn sàng",
-                _ => "Chưa sẵn sàng",
-            };
-            ui.label(format!(
-                "Ô {} | Đội {} | {} (Lv.{}, VIP {}, vũ khí #{}) — {}",
-                p.slot + 1,
-                p.team,
-                p.nickname,
-                p.grade,
-                p.vip_level,
-                p.weapon_template_id,
-                st_text
-            ));
+        if is_pve {
+            const DUNGEONS: &[(i32, &str)] = &[
+                (1, "Kiến Ma"),
+                (2, "Gà Rừng"),
+                (3, "Bộ Lạc Tà Thần"),
+                (4, "Pháo Đài Hắc Ám"),
+                (5, "Hang Rồng"),
+                (7, "Đấu Trường Dũng Sĩ"),
+            ];
+            const DIFFS: &[(u8, &str)] = &[
+                (0, "Dễ"),
+                (1, "Thường"),
+                (2, "Khó"),
+                (3, "Anh Hùng"),
+            ];
+            let cur_dungeon = DUNGEONS
+                .iter()
+                .find(|(id, _)| *id == self.pve_map_id)
+                .map(|(_, n)| *n)
+                .unwrap_or("Khác");
+            let cur_diff = DIFFS
+                .iter()
+                .find(|(id, _)| *id == self.pve_hard_level)
+                .map(|(_, n)| *n)
+                .unwrap_or("Dễ");
+            ui.horizontal(|ui| {
+                ui.strong("Phó bản:");
+                egui::ComboBox::from_id_salt("pve_dungeon")
+                    .selected_text(cur_dungeon)
+                    .show_ui(ui, |ui| {
+                        for &(id, name) in DUNGEONS {
+                            ui.selectable_value(&mut self.pve_map_id, id, name);
+                        }
+                    });
+                ui.strong("Độ khó:");
+                egui::ComboBox::from_id_salt("pve_diff")
+                    .selected_text(cur_diff)
+                    .show_ui(ui, |ui| {
+                        for &(id, name) in DIFFS {
+                            ui.selectable_value(&mut self.pve_hard_level, id, name);
+                        }
+                    });
+                if ui.button("Áp dụng").clicked() {
+                    let room_name = self
+                        .current_room
+                        .as_ref()
+                        .map(|r| r.name.clone())
+                        .unwrap_or_else(|| self.new_room_name.clone());
+                    self.worker.send(NetCommand::SetupRoom {
+                        map_id: self.pve_map_id,
+                        room_type: 4,
+                        name: room_name,
+                        password: self.new_room_pass.clone(),
+                        hard_level: self.pve_hard_level,
+                    });
+                }
+            });
+            ui.separator();
         }
+
+        ui.strong("Người chơi trong phòng:");
+        let players_snapshot = self.room_players.clone();
+        ui.horizontal_wrapped(|ui| {
+            for p in &players_snapshot {
+                let st = self.room_states.get(p.slot as usize).copied().unwrap_or(0);
+                let st_text = match st {
+                    2 => "Chủ phòng",
+                    1 => "Sẵn sàng",
+                    _ => "Chưa sẵn sàng",
+                };
+                ui.group(|ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(tex) = self.avatars.get_or_request(&p.style, p.sex, &self.worker) {
+                            ui.image((tex.id(), egui::Vec2::new(48.0, 60.0)));
+                        }
+                        ui.vertical(|ui| {
+                            ui.strong(format!("{} (Lv.{})", p.nickname, p.grade));
+                            ui.label(format!("Ô {} · Đội {} · {}", p.slot + 1, p.team, st_text));
+                            ui.small(format!("VIP {} · Vũ khí #{}", p.vip_level, p.weapon_template_id));
+                        });
+                    });
+                });
+            }
+        });
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -669,12 +804,18 @@ impl DdtankApp {
                 self.is_ready = !self.is_ready;
                 self.worker.send(NetCommand::SetReady(self.is_ready));
             }
-            ui.label("Bot:");
-            ui.add(egui::DragValue::new(&mut self.bot_count).range(0..=4));
-            if ui.button("Bắt đầu (Chủ phòng)").clicked() {
-                self.worker.send(NetCommand::StartGame {
-                    bot_count: self.bot_count,
-                });
+            if is_pve {
+                if ui.button("Bắt đầu phó bản (Chủ phòng)").clicked() {
+                    self.worker.send(NetCommand::StartGame { bot_count: 0 });
+                }
+            } else {
+                ui.label("Bot:");
+                ui.add(egui::DragValue::new(&mut self.bot_count).range(0..=4));
+                if ui.button("Bắt đầu (Chủ phòng)").clicked() {
+                    self.worker.send(NetCommand::StartGame {
+                        bot_count: self.bot_count,
+                    });
+                }
             }
         });
 
@@ -686,6 +827,7 @@ impl DdtankApp {
 impl eframe::App for DdtankApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.process_events();
+        self.avatars.sync(ctx);
 
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -693,6 +835,41 @@ impl eframe::App for DdtankApp {
                 if let Some(err) = &self.error {
                     ui.colored_label(egui::Color32::from_rgb(230, 80, 80), format!("Lỗi: {err}"));
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut changed = false;
+                    let mute_label = if self.audio.muted { "🔇" } else { "🔊" };
+                    if ui.small_button(mute_label).clicked() {
+                        self.audio.muted = !self.audio.muted;
+                        changed = true;
+                    }
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut self.audio.sfx_volume, 0.0..=1.0)
+                                .show_value(false)
+                                .text("SFX"),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut self.audio.bgm_volume, 0.0..=1.0)
+                                .show_value(false)
+                                .text("BGM"),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if changed {
+                        self.audio.apply_volumes();
+                        self.cfg.bgm_volume = self.audio.bgm_volume;
+                        self.cfg.sfx_volume = self.audio.sfx_volume;
+                        self.cfg.muted = self.audio.muted;
+                        self.cfg.save();
+                    }
+                });
             });
         });
 
@@ -703,11 +880,17 @@ impl eframe::App for DdtankApp {
             Screen::Lobby => self.ui_lobby(ui),
             Screen::Room => self.ui_room(ui),
             Screen::Battle => {
-                if self
-                    .battle
-                    .ui(ui, ctx, &self.worker, self.game_data.as_ref())
-                {
+                if self.battle.ui(
+                    ui,
+                    ctx,
+                    &self.worker,
+                    self.game_data.as_ref(),
+                    &mut self.avatars,
+                ) {
                     self.screen = Screen::Room;
+                    if self.audio.current_bgm() != Some("062") {
+                        self.worker.send(NetCommand::LoadBgm("062".into()));
+                    }
                 }
             }
         });

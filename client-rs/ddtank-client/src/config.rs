@@ -21,12 +21,25 @@ impl From<SavedTransport> for TransportMode {
     }
 }
 
+fn default_bgm_volume() -> f32 {
+    0.6
+}
+fn default_sfx_volume() -> f32 {
+    0.8
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClientConfig {
     pub server_url: String,
     pub saved_servers: Vec<String>,
     pub username: String,
     pub transport: SavedTransport,
+    #[serde(default = "default_bgm_volume")]
+    pub bgm_volume: f32,
+    #[serde(default = "default_sfx_volume")]
+    pub sfx_volume: f32,
+    #[serde(default)]
+    pub muted: bool,
 }
 
 impl Default for ClientConfig {
@@ -36,6 +49,9 @@ impl Default for ClientConfig {
             saved_servers: vec!["http://127.0.0.1:16200".into()],
             username: String::new(),
             transport: SavedTransport::Auto,
+            bgm_volume: default_bgm_volume(),
+            sfx_volume: default_sfx_volume(),
+            muted: false,
         }
     }
 }
