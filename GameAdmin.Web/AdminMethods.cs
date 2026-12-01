@@ -133,6 +133,10 @@ namespace GameAdmin.Web
                     return "Gởi thư cho Tài khoản(Nickname) <strong>" + Encode(UserName) + "</strong>, thành công!";
                 }
 
+                const int MaxStackableTotalCount = 99999;
+                const int MaxStacksPerSlot = 100;
+                const int MaxTotalStacksPerSend = 200;
+
                 string result = "Gửi thất bại!";
                 int maxCompose = Setting("MAX_COMPOSE", 50);
                 int maxStrengthen = Setting("MAX_STRENGTGTHEN", 15);
@@ -158,21 +162,53 @@ namespace GameAdmin.Web
                         blockedItems.Add("#" + templateId + " " + (template.Name ?? "") + " (" + disableReason + ")");
                         continue;
                     }
-                    ItemInfo item = ItemInfo.CreateFromTemplate(template, 1, 105);
-                    item.Count = int.Parse(f[1]);
-                    item.ValidDate = int.Parse(f[2]);
-                    item.StrengthenLevel = Math.Min(int.Parse(f[3]), maxStrengthen);
-                    item.AttackCompose = Math.Min(int.Parse(f[4]), maxCompose);
-                    item.DefendCompose = Math.Min(int.Parse(f[5]), maxCompose);
-                    item.AgilityCompose = Math.Min(int.Parse(f[6]), maxCompose);
-                    item.LuckCompose = Math.Min(int.Parse(f[7]), maxCompose);
-                    item.IsBinds = Convert.ToBoolean(f[8]);
-                    items.Add(item);
+
+                    int requestedCount = Math.Max(1, int.Parse(f[1]));
+                    int validDate = int.Parse(f[2]);
+                    int strengthen = Math.Min(int.Parse(f[3]), maxStrengthen);
+                    int atk = Math.Min(int.Parse(f[4]), maxCompose);
+                    int def = Math.Min(int.Parse(f[5]), maxCompose);
+                    int agi = Math.Min(int.Parse(f[6]), maxCompose);
+                    int luck = Math.Min(int.Parse(f[7]), maxCompose);
+                    bool isBind = Convert.ToBoolean(f[8]);
+
+                    int perStackMax = Math.Max(1, template.MaxCount);
+                    int allowedMax = perStackMax == 1
+                        ? 20
+                        : Math.Min(MaxStackableTotalCount, perStackMax * MaxStacksPerSlot);
+                    if (requestedCount > allowedMax)
+                    {
+                        blockedItems.Add("#" + templateId + " " + (template.Name ?? "")
+                            + " (số lượng " + requestedCount + " vượt giới hạn tối đa " + allowedMax + ")");
+                        continue;
+                    }
+
+                    int remaining = requestedCount;
+                    while (remaining > 0)
+                    {
+                        int chunk = Math.Min(remaining, perStackMax);
+                        ItemInfo item = ItemInfo.CreateFromTemplate(template, 1, 105);
+                        item.Count = chunk;
+                        item.ValidDate = validDate;
+                        item.StrengthenLevel = strengthen;
+                        item.AttackCompose = atk;
+                        item.DefendCompose = def;
+                        item.AgilityCompose = agi;
+                        item.LuckCompose = luck;
+                        item.IsBinds = isBind;
+                        items.Add(item);
+                        remaining -= chunk;
+                    }
                 }
                 if (blockedItems.Count > 0)
                 {
-                    return "Không thể gửi vì có vật phẩm bị vô hiệu hóa / lỗi DB:<br />"
+                    return "Không thể gửi vì có vật phẩm bị vô hiệu hóa / vượt giới hạn:<br />"
                         + string.Join("<br />", blockedItems.Select(Encode));
+                }
+                if (items.Count > MaxTotalStacksPerSend)
+                {
+                    return "Tổng số ô vật phẩm sau khi tách (" + items.Count + " ô) vượt giới hạn tối đa "
+                        + MaxTotalStacksPerSend + " ô / lần gửi (tương đương " + (MaxTotalStacksPerSend / 5) + " thư). Hãy chia bớt ra gửi làm nhiều lần.";
                 }
                 if (items.Count > 0)
                 {
@@ -182,8 +218,10 @@ namespace GameAdmin.Web
                         log.ErrorFormat("SendMail FAILED for {0} ({1}): {2}", player.NickName, player.ID, param);
                         return "Gửi thư thất bại (lỗi lưu DB — vui lòng kiểm tra admin.log)!";
                     }
-                    log.InfoFormat("SendMail with items to {0} ({1}): {2}", player.NickName, player.ID, param);
-                    result = "Gởi thư và Items đính kèm cho <strong>" + Encode(player.NickName) + "</strong>, thành công!";
+                    int mailCount = (items.Count + 4) / 5;
+                    log.InfoFormat("SendMail with {0} stacks ({1} mails) to {2} ({3}): {4}", items.Count, mailCount, player.NickName, player.ID, param);
+                    result = "Đã gửi thành công <strong>" + mailCount + " thư</strong> (" + items.Count
+                        + " ô vật phẩm) cho <strong>" + Encode(player.NickName) + "</strong>!";
                 }
                 return result;
             }

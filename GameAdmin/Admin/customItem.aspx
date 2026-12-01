@@ -125,7 +125,7 @@
                         success: function (message) {
                             //show data
                             msgbox.html(message.d);
-                            //tb_showsearchPanel();
+                            if (typeof renderSlotCountBadge === "function") { renderSlotCountBadge(slotIDs); }
                         },
                         error: function (errormessage) {
                             //show error

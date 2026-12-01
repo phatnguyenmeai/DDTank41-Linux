@@ -160,11 +160,23 @@
             margin-bottom: 14px;
         }
 
-        /* 5 Attachment Slots + Send CTA */
+        /* Dynamic Attachment Slots + Send CTA */
         .slots-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
             gap: 10px;
+            max-height: 290px;
+            overflow-y: auto;
+            padding-right: 4px;
+            margin-bottom: 12px;
+        }
+
+        .slots-grid::-webkit-scrollbar {
+            width: 6px;
+        }
+        .slots-grid::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.32);
+            border-radius: 999px;
         }
 
         .slot-card {
@@ -183,6 +195,7 @@
         }
 
         .slot-preview {
+            position: relative;
             height: 84px;
             display: flex;
             align-items: center;
@@ -190,6 +203,46 @@
             background: radial-gradient(circle at center, rgba(251, 191, 36, 0.08), rgba(2, 6, 23, 0.7));
             padding: 6px;
             text-align: center;
+        }
+
+        .slot-count-badge {
+            position: absolute;
+            bottom: 4px;
+            right: 6px;
+            font-size: 10.5px;
+            font-weight: 800;
+            color: #fde68a;
+            background: rgba(2, 6, 23, 0.88);
+            border: 1px solid rgba(251, 191, 36, 0.45);
+            padding: 1px 6px;
+            border-radius: 6px;
+            pointer-events: none;
+        }
+
+        .count-presets {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 12px;
+        }
+
+        .count-preset-btn {
+            border: 1px solid rgba(251, 191, 36, 0.4);
+            background: rgba(251, 191, 36, 0.12);
+            color: #fde68a;
+            font-family: inherit;
+            font-size: 11.5px;
+            font-weight: 700;
+            padding: 4px 9px;
+            border-radius: 999px;
+            cursor: pointer;
+        }
+
+        .count-preset-btn:hover {
+            background: #fbbf24;
+            color: #1c1000;
         }
 
         .slot-preview img {
@@ -237,12 +290,11 @@
             color: #fda4af;
         }
 
-        .slot-send-box {
-            display: flex;
-            flex-direction: column;
+        .slot-send-bar {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 10px;
             align-items: stretch;
-            justify-content: center;
-            gap: 8px;
             padding: 10px;
             border-radius: 14px;
             background: linear-gradient(145deg, rgba(251, 191, 36, 0.14), rgba(16, 185, 129, 0.1));
@@ -251,7 +303,7 @@
 
         #Button1.btn-send-mail {
             width: 100%;
-            height: 54px;
+            height: 44px;
             border: none;
             border-radius: 12px;
             font-size: 15px;
@@ -268,20 +320,20 @@
         }
 
         .btn-clear-form {
-            width: 100%;
-            padding: 6px 8px;
-            border-radius: 8px;
-            border: 1px solid rgba(148, 163, 184, 0.25);
-            background: rgba(15, 23, 42, 0.7);
-            color: #94a3b8;
-            font-size: 11.5px;
-            font-weight: 600;
+            padding: 0 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            background: rgba(15, 23, 42, 0.78);
+            color: #cbd5e1;
+            font-size: 12px;
+            font-weight: 700;
             cursor: pointer;
+            white-space: nowrap;
         }
 
         .btn-clear-form:hover {
             color: #fff;
-            border-color: rgba(248, 250, 252, 0.4);
+            border-color: rgba(248, 250, 252, 0.45);
         }
 
         /* Right Panel: Item Catalog + Categories */
@@ -740,36 +792,134 @@
             }
         }
 
-        function call_checkcount(count, getIDs) {
+        var MAX_MAIL_SLOTS = 50;
+        var MAX_STACKABLE_COUNT = 99999;
+        var totalSlots = 5;
+        var slotMaxCounts = {};
+
+        function ensureSlot(s) {
+            if (s <= totalSlots && $("#td_item" + s).length) {
+                return;
+            }
+            for (var i = totalSlots + 1; i <= s; i++) {
+                if (!$("#HiddenItem" + i).length) {
+                    var h = '<input id="HiddenItem' + i + '" value="" type="hidden" />'
+                        + '<input id="HiddenCount' + i + '" value="1" type="hidden" />'
+                        + '<input id="HiddenValid' + i + '" value="0" type="hidden" />'
+                        + '<input id="HiddenStreng' + i + '" value="0" type="hidden" />'
+                        + '<input id="HiddenAttack' + i + '" value="0" type="hidden" />'
+                        + '<input id="HiddenDefend' + i + '" value="0" type="hidden" />'
+                        + '<input id="HiddenAgility' + i + '" value="0" type="hidden" />'
+                        + '<input id="HiddenLuck' + i + '" value="0" type="hidden" />';
+                    $("#dynamicSlotInputs").append(h);
+                }
+                if (!$("#td_item" + i).length) {
+                    var card = '<div class="slot-card" data-slot="' + i + '">'
+                        + '<div id="td_item' + i + '" class="slot-preview"><span class="slot-empty">Trống #' + i + '</span></div>'
+                        + '<div class="slot-actions">'
+                        + '<button type="button" class="slot-btn opt" onclick="custom_Items(' + i + ', \'customItems\');">Tùy chọn</button>'
+                        + '<button type="button" class="slot-btn del" onclick="del_ItemsAtt(' + i + ');">Xóa</button>'
+                        + '</div></div>';
+                    $("#slotsGrid").append(card);
+                }
+            }
+            if (s > totalSlots) {
+                totalSlots = s;
+            }
+        }
+
+        function renderSlotCountBadge(slot) {
+            var box = $("#td_item" + slot);
+            box.find(".slot-count-badge").remove();
+            var cnt = parseInt($("#HiddenCount" + slot).val(), 10) || 1;
+            if ($("#HiddenItem" + slot).val() !== "" && cnt > 1) {
+                box.append('<span class="slot-count-badge">x' + cnt.toLocaleString("en-US") + '</span>');
+            }
+        }
+
+        function updateSlotSummary() {
+            var filled = 0;
+            var totalStacks = 0;
+            for (var s = 1; s <= totalSlots; s++) {
+                if ($("#HiddenItem" + s).val() !== "") {
+                    filled++;
+                    var cnt = parseInt($("#HiddenCount" + s).val(), 10) || 1;
+                    var perMax = slotMaxCounts[s] || 1;
+                    totalStacks += Math.ceil(cnt / Math.max(1, perMax));
+                }
+            }
+            var mails = totalStacks > 0 ? Math.ceil(totalStacks / 5) : 0;
+            var text = filled === 0
+                ? "Tối đa " + MAX_MAIL_SLOTS + " ô · tự tách 5/thư"
+                : filled + " ô (" + totalStacks + " stack → " + mails + " thư)";
+            $("#slotSummaryBadge").text(text);
+        }
+
+        window.onSlotDeleted = function (slotIDs) {
+            $("#HiddenCount" + slotIDs).val("1");
+            delete slotMaxCounts[slotIDs];
+            // Trim trailing empty slots beyond #5
+            while (totalSlots > 5 && $("#HiddenItem" + totalSlots).val() === "") {
+                $('#slotsGrid .slot-card[data-slot="' + totalSlots + '"]').remove();
+                $("#HiddenItem" + totalSlots + ",#HiddenCount" + totalSlots + ",#HiddenValid" + totalSlots
+                    + ",#HiddenStreng" + totalSlots + ",#HiddenAttack" + totalSlots + ",#HiddenDefend" + totalSlots
+                    + ",#HiddenAgility" + totalSlots + ",#HiddenLuck" + totalSlots).remove();
+                totalSlots--;
+            }
+            updateSlotSummary();
+        };
+
+        function call_checkcount(allowedMax, getIDs) {
             var raw = $.trim($("#TxtCount").val());
             var maxmincount = parseInt(raw, 10);
             var HiddenCount = $("#HiddenCount" + getIDs);
             if (raw == '' || isNaN(maxmincount)) {
-                $("#miniPanelContent").html("Bạn phải nhập một số hợp lệ từ 1 đến " + count + "!");
+                $("#miniPanelContent").html("Bạn phải nhập một số hợp lệ từ 1 đến " + allowedMax.toLocaleString("en-US") + "!");
                 tb_showMiniPanel();
                 return false;
             }
             if (maxmincount < 1) {
                 $("#miniPanelContent").html("Số lượng nhỏ nhất là 1.");
                 tb_showMiniPanel();
-            } else if (maxmincount > count) {
-                $("#miniPanelContent").html("Số lượng lớn nhất là " + count + ".");
+            } else if (maxmincount > allowedMax) {
+                $("#miniPanelContent").html("Số lượng lớn nhất cho vật phẩm này là " + allowedMax.toLocaleString("en-US") + ".");
                 tb_showMiniPanel();
             } else {
                 hide_printTBCount();
                 HiddenCount.val(maxmincount);
+                renderSlotCountBadge(getIDs);
+                updateSlotSummary();
             }
         }
 
-        function printTBCount(count, getIDs) {
+        function setCountPreset(val) {
+            $("#TxtCount").val(val).focus().select();
+        }
+
+        function printTBCount(perStackMax, getIDs) {
+            var allowedMax = Math.min(MAX_STACKABLE_COUNT, perStackMax * 100);
+            var presets = [999, 9999, 50000, 99999];
+            var presetHtml = '<div class="count-presets">';
+            for (var i = 0; i < presets.length; i++) {
+                if (presets[i] <= allowedMax) {
+                    presetHtml += '<button type="button" class="count-preset-btn" onclick="setCountPreset(' + presets[i] + ');">x' + presets[i].toLocaleString("en-US") + '</button>';
+                }
+            }
+            if (allowedMax > 1 && $.inArray(allowedMax, presets) === -1) {
+                presetHtml += '<button type="button" class="count-preset-btn" onclick="setCountPreset(' + allowedMax + ');">Max (' + allowedMax.toLocaleString("en-US") + ')</button>';
+            }
+            presetHtml += '</div>';
+
             var container = '<div id="get_count">'
-                + '<div style="font-weight:800;color:#fde68a;margin-bottom:10px;text-align:center;">Nhập số lượng vật phẩm</div>'
-                + '<div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px;">'
-                + '<label for="TxtCount" style="color:#cbd5e1;font-weight:600;">Số lượng (1-' + count + '):</label>'
-                + '<input id="TxtCount" style="width:90px;text-align:center;" value="1" type="text" onkeydown="if(event.keyCode===13){event.preventDefault();call_checkcount(' + count + ', ' + getIDs + ');return false;}" />'
+                + '<div style="font-weight:800;color:#fde68a;margin-bottom:6px;text-align:center;">Nhập số lượng vật phẩm</div>'
+                + '<div style="font-size:11.5px;color:#94a3b8;text-align:center;margin-bottom:10px;">Max/ô trong game: ' + perStackMax.toLocaleString("en-US") + ' · vượt mức sẽ tự tách nhiều stack &amp; thư</div>'
+                + '<div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px;">'
+                + '<label for="TxtCount" style="color:#cbd5e1;font-weight:600;">Số lượng (1-' + allowedMax.toLocaleString("en-US") + '):</label>'
+                + '<input id="TxtCount" style="width:105px;text-align:center;" value="1" type="text" onkeydown="if(event.keyCode===13){event.preventDefault();call_checkcount(' + allowedMax + ', ' + getIDs + ');return false;}" />'
                 + '</div>'
+                + presetHtml
                 + '<div style="display:flex;align-items:center;justify-content:center;gap:8px;">'
-                + '<input id="Bt_checkcount" onclick="call_checkcount(' + count + ', ' + getIDs + ');" type="button" value="Xác nhận" />'
+                + '<input id="Bt_checkcount" onclick="call_checkcount(' + allowedMax + ', ' + getIDs + ');" type="button" value="Xác nhận" />'
                 + '<input onclick="hide_printTBCount();" type="button" value="Đóng (x1)" style="background:rgba(30,41,59,0.85);color:#cbd5e1;border:1px solid rgba(148,163,184,0.3);" />'
                 + '</div></div>';
             $("#printTBCount").html(container);
@@ -778,41 +928,53 @@
         }
 
         function call_addItems(GoodIDs, count) {
-            var msgbox;
-            var errors = 0;
-            for (var s = 1; s <= 5; s++) {
+            var targetSlot = 0;
+            for (var s = 1; s <= totalSlots; s++) {
                 if ($("#HiddenItem" + s).val() == "") {
-                    $("#HiddenItem" + s).val(GoodIDs);
-                    msgbox = $("#td_item" + s);
-                    if (count > 1) {
-                        printTBCount(count, s);
-                    } else {
-                        $("#HiddenCount" + s).val("1");
-                    }
+                    targetSlot = s;
                     break;
                 }
-                if (s === 5) {
-                    errors = 1;
-                    $("#miniPanelContent").html("Đã đạt tối đa 5 vật phẩm đính kèm! Hãy xóa bớt hoặc gửi thư trước.");
-                    tb_showMiniPanel();
-                }
             }
-            if (errors == 0 && msgbox) {
-                msgbox.html('<img src="../Images/uber-loading.gif"/>');
-                jQuery.ajax({
-                    type: "POST",
-                    url: "mainRequest.ashx/AddItemsMail",
-                    data: "{GoodIDs:" + GoodIDs + ",Keys:'default',isPopup:1}",
-                    contentType: "application/json; charset=utf-8",
-                    dataType: "json",
-                    success: function (message) {
-                        msgbox.html(message.d);
-                        setSlotOptions(msgbox.attr("id").replace("td_item", ""), message.d);
-                    },
-                    error: function (errormessage) {
-                        msgbox.html(errormessage.responseText);
-                    }
-                });
+            if (targetSlot === 0) {
+                if (totalSlots >= MAX_MAIL_SLOTS) {
+                    $("#miniPanelContent").html("Đã đạt tối đa " + MAX_MAIL_SLOTS + " ô đính kèm cho 1 lần gửi! Hãy bấm Gửi Mail trước.");
+                    tb_showMiniPanel();
+                    return;
+                }
+                targetSlot = totalSlots + 1;
+                ensureSlot(targetSlot);
+            }
+
+            $("#HiddenItem" + targetSlot).val(GoodIDs);
+            $("#HiddenCount" + targetSlot).val("1");
+            slotMaxCounts[targetSlot] = Math.max(1, count || 1);
+            var msgbox = $("#td_item" + targetSlot);
+            updateSlotSummary();
+
+            if (count > 1) {
+                printTBCount(count, targetSlot);
+            }
+
+            msgbox.html('<img src="../Images/uber-loading.gif"/>');
+            jQuery.ajax({
+                type: "POST",
+                url: "mainRequest.ashx/AddItemsMail",
+                data: "{GoodIDs:" + GoodIDs + ",Keys:'default',isPopup:1}",
+                contentType: "application/json; charset=utf-8",
+                dataType: "json",
+                success: function (message) {
+                    msgbox.html(message.d);
+                    setSlotOptions(targetSlot, message.d);
+                    renderSlotCountBadge(targetSlot);
+                    updateSlotSummary();
+                },
+                error: function (errormessage) {
+                    msgbox.html(errormessage.responseText);
+                }
+            });
+            var gridEl = document.getElementById("slotsGrid");
+            if (gridEl && targetSlot > 5) {
+                gridEl.scrollTop = gridEl.scrollHeight;
             }
         }
 
@@ -822,7 +984,7 @@
             $("#TextArea1").val("");
             $("#TxtTitle").val("");
             $("#TxtUserName").val(currentUser);
-            for (var s = 1; s < 6; s++) {
+            for (var s = totalSlots; s >= 1; s--) {
                 $("#HiddenCount" + s).val("1");
                 $("#HiddenValid" + s).val("0");
                 $("#HiddenStreng" + s).val("0");
@@ -832,6 +994,8 @@
                 $("#HiddenLuck" + s).val("0");
                 del_ItemsAtt(s);
             }
+            slotMaxCounts = {};
+            updateSlotSummary();
         }
 
         function call_SendMail() {
@@ -840,18 +1004,23 @@
             var TxtUserName = $.trim($("#TxtUserName").val());
             var TxtTitle = $("#TxtTitle").val();
             var MainParam = "";
-            for (var s = 1; s < 6; s++) {
-                MainParam += $("#HiddenItem" + s).val() + ",";
-                MainParam += $("#HiddenCount" + s).val() + ",";
-                MainParam += $("#HiddenValid" + s).val() + ",";
-                MainParam += $("#HiddenStreng" + s).val() + ",";
-                MainParam += $("#HiddenAttack" + s).val() + ",";
-                MainParam += $("#HiddenDefend" + s).val() + ",";
-                MainParam += $("#HiddenAgility" + s).val() + ",";
-                MainParam += $("#HiddenLuck" + s).val() + ",";
-                MainParam += selectedBind + "|";
+            var hasAny = false;
+            for (var s = 1; s <= totalSlots; s++) {
+                var itemVal = $("#HiddenItem" + s).val();
+                if (itemVal) {
+                    hasAny = true;
+                    MainParam += itemVal + ",";
+                    MainParam += ($("#HiddenCount" + s).val() || "1") + ",";
+                    MainParam += ($("#HiddenValid" + s).val() || "0") + ",";
+                    MainParam += ($("#HiddenStreng" + s).val() || "0") + ",";
+                    MainParam += ($("#HiddenAttack" + s).val() || "0") + ",";
+                    MainParam += ($("#HiddenDefend" + s).val() || "0") + ",";
+                    MainParam += ($("#HiddenAgility" + s).val() || "0") + ",";
+                    MainParam += ($("#HiddenLuck" + s).val() || "0") + ",";
+                    MainParam += selectedBind + "|";
+                }
             }
-            if ($("#HiddenItem1").val() == "" && $("#HiddenItem2").val() == "" && $("#HiddenItem3").val() == "" && $("#HiddenItem4").val() == "" && $("#HiddenItem5").val() == "") {
+            if (!hasAny) {
                 MainParam = "";
             }
 
@@ -1095,8 +1264,9 @@
             $("#TxtTitle").val(pack.title);
             $("#TextArea1").val(pack.content);
 
-            for (var i = 0; i < pack.items.length && i < 5; i++) {
+            for (var i = 0; i < pack.items.length && i < MAX_MAIL_SLOTS; i++) {
                 (function (slot, item) {
+                    ensureSlot(slot);
                     $("#HiddenItem" + slot).val(item.id);
                     $("#HiddenCount" + slot).val(item.count);
                     $("#HiddenValid" + slot).val(item.valid);
@@ -1105,6 +1275,7 @@
                     $("#HiddenDefend" + slot).val(item.comp);
                     $("#HiddenAgility" + slot).val(item.comp);
                     $("#HiddenLuck" + slot).val(item.comp);
+                    slotMaxCounts[slot] = item.count > 1 ? Math.max(999, item.count) : 1;
 
                     if (!instant) {
                         var keys = item.valid + "." + item.str + "." + item.comp + "." + item.comp + "." + item.comp + "." + item.comp;
@@ -1117,13 +1288,14 @@
                             contentType: "application/json; charset=utf-8",
                             dataType: "json",
                             success: function (message) {
-                                var countBadge = item.count > 1 ? '<span style="position:absolute;bottom:2px;right:4px;font-size:10px;font-weight:800;color:#fde68a;background:rgba(2,6,23,.85);padding:1px 5px;border-radius:6px;">x' + item.count + '</span>' : '';
-                                box.html('<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">' + message.d + countBadge + '</div>');
+                                box.html(message.d);
+                                renderSlotCountBadge(slot);
                             }
                         });
                     }
                 })(i + 1, pack.items[i]);
             }
+            updateSlotSummary();
 
             if (instant) {
                 call_SendMail();
@@ -1347,7 +1519,7 @@
                 <div class="panel-card">
                     <div class="card-head">
                         <span class="card-title">&#9993; Thông tin thư gửi</span>
-                        <span class="card-badge">Tối đa 5 vật phẩm / thư</span>
+                        <span id="slotSummaryBadge" class="card-badge">Tối đa 50 ô · tự tách 5/thư</span>
                     </div>
 
                     <div class="form-split">
@@ -1378,46 +1550,47 @@
                         &#10024; Vật phẩm mặc định là <strong>vĩnh cửu</strong> &amp; hợp thành tối đa. Bấm <strong>Tùy chọn</strong> ở từng ô để chỉnh cường hóa, chỉ số, thời hạn.
                     </div>
 
-                    <div class="slots-grid">
-                        <div class="slot-card">
+                    <div id="dynamicSlotInputs" style="display:none;"></div>
+                    <div id="slotsGrid" class="slots-grid">
+                        <div class="slot-card" data-slot="1">
                             <div id="td_item1" class="slot-preview"><span class="slot-empty">Trống #1</span></div>
                             <div class="slot-actions">
                                 <button type="button" class="slot-btn opt" onclick="custom_Items(1, 'customItems');">Tùy chọn</button>
                                 <button type="button" class="slot-btn del" onclick="del_ItemsAtt(1);">Xóa</button>
                             </div>
                         </div>
-                        <div class="slot-card">
+                        <div class="slot-card" data-slot="2">
                             <div id="td_item2" class="slot-preview"><span class="slot-empty">Trống #2</span></div>
                             <div class="slot-actions">
                                 <button type="button" class="slot-btn opt" onclick="custom_Items(2, 'customItems');">Tùy chọn</button>
                                 <button type="button" class="slot-btn del" onclick="del_ItemsAtt(2);">Xóa</button>
                             </div>
                         </div>
-                        <div class="slot-card">
+                        <div class="slot-card" data-slot="3">
                             <div id="td_item3" class="slot-preview"><span class="slot-empty">Trống #3</span></div>
                             <div class="slot-actions">
                                 <button type="button" class="slot-btn opt" onclick="custom_Items(3, 'customItems');">Tùy chọn</button>
                                 <button type="button" class="slot-btn del" onclick="del_ItemsAtt(3);">Xóa</button>
                             </div>
                         </div>
-                        <div class="slot-card">
+                        <div class="slot-card" data-slot="4">
                             <div id="td_item4" class="slot-preview"><span class="slot-empty">Trống #4</span></div>
                             <div class="slot-actions">
                                 <button type="button" class="slot-btn opt" onclick="custom_Items(4, 'customItems');">Tùy chọn</button>
                                 <button type="button" class="slot-btn del" onclick="del_ItemsAtt(4);">Xóa</button>
                             </div>
                         </div>
-                        <div class="slot-card">
+                        <div class="slot-card" data-slot="5">
                             <div id="td_item5" class="slot-preview"><span class="slot-empty">Trống #5</span></div>
                             <div class="slot-actions">
                                 <button type="button" class="slot-btn opt" onclick="custom_Items(5, 'customItems');">Tùy chọn</button>
                                 <button type="button" class="slot-btn del" onclick="del_ItemsAtt(5);">Xóa</button>
                             </div>
                         </div>
-                        <div class="slot-send-box">
-                            <input onclick="call_SendMail();" id="Button1" type="button" value="Gửi Mail" class="btn-send-mail" />
-                            <button type="button" class="btn-clear-form" onclick="clearForm();">Làm mới ô</button>
-                        </div>
+                    </div>
+                    <div class="slot-send-bar">
+                        <input onclick="call_SendMail();" id="Button1" type="button" value="Gửi Mail" class="btn-send-mail" />
+                        <button type="button" class="btn-clear-form" onclick="clearForm();">Làm mới ô</button>
                     </div>
                 </div>
 

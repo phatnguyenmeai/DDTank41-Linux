@@ -238,6 +238,9 @@
                 var msgbox = $("#td_item" + slotIDs);
                 msgbox.html('<span class="slot-empty">Trống #' + slotIDs + '</span>');
                 HiddenItem.val("");
+                if (typeof window.onSlotDeleted === "function") {
+                    window.onSlotDeleted(slotIDs);
+                }
             }
             function loading_ItemIcon(CategoryID, page_number, show_smartpaginator) {
                 if (typeof window.onCatalogCategorySelected === "function") {
