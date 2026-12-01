@@ -3,6 +3,7 @@ mod battle;
 mod config;
 mod inventory;
 mod social;
+mod ui_assets;
 mod worker;
 
 use std::collections::VecDeque;
@@ -18,7 +19,7 @@ use crate::battle::BattleState;
 use crate::config::{ClientConfig, SavedTransport};
 use crate::inventory::InventoryState;
 use crate::social::SocialState;
-use crate::worker::{NetCommand, NetEvent, NetWorker};
+use crate::worker::{NetCommand, NetEvent, NetWorker, RgbaBitmap};
 
 #[derive(Debug, PartialEq, Eq)]
 enum AuthTab {
@@ -26,7 +27,7 @@ enum AuthTab {
     Register,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LobbyTab {
     Rooms,
     Bag,
@@ -64,7 +65,6 @@ struct DdtankApp {
     player: Option<LoginSummary>,
     game_data: Option<GameData>,
     data_counts: Option<(usize, usize, usize)>,
-    search_query: String,
     // M2: Room list, current room, and chat
     hall_type: i32,
     rooms: Vec<RoomSummary>,
@@ -79,7 +79,9 @@ struct DdtankApp {
     pve_hard_level: u8,
     chat_input: String,
     chat_log: VecDeque<ChatMessage>,
-    lobby_tab: LobbyTab,
+    active_modal: Option<LobbyTab>,
+    hall_bg_pending: Option<RgbaBitmap>,
+    hall_bg_tex: Option<egui::TextureHandle>,
     inventory: InventoryState,
     social: SocialState,
     avatars: AvatarCache,
@@ -123,11 +125,15 @@ fn install_unicode_font(ctx: &egui::Context) {
 impl DdtankApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_unicode_font(&cc.egui_ctx);
+        ui_assets::apply_gunny_theme(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
         let worker = NetWorker::spawn(move || ctx.request_repaint());
         let cfg = ClientConfig::load();
         let audio = AudioEngine::new(cfg.bgm_volume, cfg.sfx_volume, cfg.muted);
         let nickname = cfg.username.clone();
+        let hall_bg_pending = std::fs::read("cache/ui/hall.swf")
+            .ok()
+            .and_then(|bytes| ui_assets::extract_hall_background(&bytes));
         Self {
             cfg,
             audio,
@@ -146,7 +152,6 @@ impl DdtankApp {
             player: None,
             game_data: None,
             data_counts: None,
-            search_query: String::new(),
             hall_type: 1,
             rooms: Vec::new(),
             new_room_name: "Phòng Rust PvP".into(),
@@ -160,7 +165,9 @@ impl DdtankApp {
             pve_hard_level: 0,
             chat_input: String::new(),
             chat_log: VecDeque::with_capacity(100),
-            lobby_tab: LobbyTab::Rooms,
+            active_modal: None,
+            hall_bg_pending,
+            hall_bg_tex: None,
             inventory: InventoryState::default(),
             social: SocialState::default(),
             avatars: AvatarCache::default(),
@@ -230,6 +237,9 @@ impl DdtankApp {
                     bitmap,
                 } => {
                     self.icons.insert_bitmap(template_id, bitmap);
+                }
+                NetEvent::HallBgLoaded(bitmap) => {
+                    self.hall_bg_pending = Some(bitmap);
                 }
                 NetEvent::Connected { mode, port } => {
                     self.active_transport = Some((mode, port));
@@ -382,157 +392,283 @@ impl DdtankApp {
         }
     }
 
-    fn ui_auth(&mut self, ui: &mut egui::Ui) {
-        ui.heading("DDTank 4.1 — Rust Native Client (M1)");
-        ui.add_space(8.0);
+    fn draw_backdrop(&self, ui: &mut egui::Ui, dim_alpha: u8) -> egui::Rect {
+        let rect = ui.max_rect();
+        let painter = ui.painter();
+        if let Some(tex) = &self.hall_bg_tex {
+            let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0));
+            painter.image(tex.id(), rect, uv, egui::Color32::WHITE);
+            if dim_alpha > 0 {
+                painter.rect_filled(
+                    rect,
+                    0.0,
+                    egui::Color32::from_rgba_unmultiplied(12, 18, 32, dim_alpha),
+                );
+            }
+        } else {
+            painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(20, 32, 54));
+        }
+        rect
+    }
 
-        egui::Grid::new("server_grid")
-            .num_columns(2)
-            .spacing([12.0, 8.0])
-            .show(ui, |ui| {
-                ui.label("Địa chỉ server:");
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.cfg.server_url)
-                            .desired_width(280.0)
-                            .hint_text("http://127.0.0.1:16200"),
-                    );
-                    egui::ComboBox::from_id_salt("saved_servers")
-                        .selected_text("Đã lưu")
-                        .show_ui(ui, |ui| {
-                            for s in &self.cfg.saved_servers {
-                                if ui.selectable_label(self.cfg.server_url == *s, s).clicked() {
-                                    self.cfg.server_url = s.clone();
+    fn ui_auth(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.draw_backdrop(ui, 145);
+        egui::Area::new(egui::Id::new("auth_card"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                egui::Frame::window(ui.style())
+                    .inner_margin(egui::Margin::same(18))
+                    .show(ui, |ui| {
+                        ui.set_width(470.0);
+                        ui.vertical_centered(|ui| {
+                            ui.heading(
+                                egui::RichText::new("GUNNY / DDTANK 4.1")
+                                    .size(24.0)
+                                    .color(egui::Color32::from_rgb(255, 222, 115)),
+                            );
+                            ui.small("Rust Native Client — Chạy mượt không cần Ruffle Flash");
+                        });
+                        ui.add_space(10.0);
+
+                        egui::Grid::new("server_grid")
+                            .num_columns(2)
+                            .spacing([12.0, 8.0])
+                            .show(ui, |ui| {
+                                ui.label("Địa chỉ server:");
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.cfg.server_url)
+                                            .desired_width(240.0)
+                                            .hint_text("http://127.0.0.1:16200"),
+                                    );
+                                    egui::ComboBox::from_id_salt("saved_servers")
+                                        .selected_text("Đã lưu")
+                                        .show_ui(ui, |ui| {
+                                            for s in &self.cfg.saved_servers {
+                                                if ui
+                                                    .selectable_label(self.cfg.server_url == *s, s)
+                                                    .clicked()
+                                                {
+                                                    self.cfg.server_url = s.clone();
+                                                }
+                                            }
+                                        });
+                                });
+                                ui.end_row();
+
+                                ui.label("Kết nối socket:");
+                                ui.horizontal(|ui| {
+                                    ui.radio_value(
+                                        &mut self.cfg.transport,
+                                        SavedTransport::Auto,
+                                        "Tự động",
+                                    );
+                                    ui.radio_value(
+                                        &mut self.cfg.transport,
+                                        SavedTransport::Tcp,
+                                        "TCP",
+                                    );
+                                    ui.radio_value(
+                                        &mut self.cfg.transport,
+                                        SavedTransport::WebSocket,
+                                        "WebSocket",
+                                    );
+                                });
+                                ui.end_row();
+                            });
+
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut self.auth_tab, AuthTab::Login, "Đăng nhập");
+                            ui.selectable_value(
+                                &mut self.auth_tab,
+                                AuthTab::Register,
+                                "Đăng ký nhanh",
+                            );
+                        });
+                        ui.separator();
+
+                        egui::Grid::new("auth_grid")
+                            .num_columns(2)
+                            .spacing([12.0, 8.0])
+                            .show(ui, |ui| {
+                                ui.label("Tài khoản:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.cfg.username)
+                                        .desired_width(240.0),
+                                );
+                                ui.end_row();
+
+                                ui.label("Mật khẩu:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.password)
+                                        .password(true)
+                                        .desired_width(240.0),
+                                );
+                                ui.end_row();
+                            });
+
+                        ui.add_space(12.0);
+                        let btn_label = match self.auth_tab {
+                            AuthTab::Login => "Đăng nhập vào Game",
+                            AuthTab::Register => "Đăng ký ngay",
+                        };
+                        ui.vertical_centered(|ui| {
+                            if ui
+                                .add_sized(
+                                    [200.0, 32.0],
+                                    egui::Button::new(egui::RichText::new(btn_label).strong()),
+                                )
+                                .clicked()
+                            {
+                                let server_url = self.cfg.server_url.trim().to_string();
+                                let username = self.cfg.username.trim().to_string();
+                                let password = self.password.clone();
+                                self.cfg.remember_server(&server_url);
+                                self.nickname = username.clone();
+                                match self.auth_tab {
+                                    AuthTab::Login => self.worker.send(NetCommand::PortalLogin {
+                                        server_url,
+                                        username,
+                                        password,
+                                    }),
+                                    AuthTab::Register => self.worker.send(NetCommand::Register {
+                                        server_url,
+                                        username,
+                                        password,
+                                    }),
                                 }
                             }
                         });
-                });
-                ui.end_row();
-
-                ui.label("Kết nối socket:");
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.cfg.transport, SavedTransport::Auto, "Tự động (TCP → WS)");
-                    ui.radio_value(&mut self.cfg.transport, SavedTransport::Tcp, "TCP trực tiếp");
-                    ui.radio_value(&mut self.cfg.transport, SavedTransport::WebSocket, "WebSocket");
-                });
-                ui.end_row();
-            });
-
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.auth_tab, AuthTab::Login, "Đăng nhập");
-            ui.selectable_value(&mut self.auth_tab, AuthTab::Register, "Đăng ký nhanh");
-        });
-        ui.separator();
-
-        egui::Grid::new("auth_grid")
-            .num_columns(2)
-            .spacing([12.0, 8.0])
-            .show(ui, |ui| {
-                ui.label("Tài khoản:");
-                ui.add(egui::TextEdit::singleline(&mut self.cfg.username).desired_width(240.0));
-                ui.end_row();
-
-                ui.label("Mật khẩu:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.password)
-                        .password(true)
-                        .desired_width(240.0),
-                );
-                ui.end_row();
-            });
-
-        ui.add_space(10.0);
-        let btn_label = match self.auth_tab {
-            AuthTab::Login => "Đăng nhập",
-            AuthTab::Register => "Đăng ký ngay",
-        };
-        if ui.button(btn_label).clicked() {
-            let server_url = self.cfg.server_url.trim().to_string();
-            let username = self.cfg.username.trim().to_string();
-            let password = self.password.clone();
-            self.cfg.remember_server(&server_url);
-            self.nickname = username.clone();
-            match self.auth_tab {
-                AuthTab::Login => self.worker.send(NetCommand::PortalLogin {
-                    server_url,
-                    username,
-                    password,
-                }),
-                AuthTab::Register => self.worker.send(NetCommand::Register {
-                    server_url,
-                    username,
-                    password,
-                }),
-            }
-        }
-    }
-
-    fn ui_create_character(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Tạo nhân vật mới");
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label("Tên nhân vật:");
-            ui.text_edit_singleline(&mut self.nickname);
-        });
-        ui.horizontal(|ui| {
-            ui.label("Giới tính:");
-            ui.radio_value(&mut self.male, true, "Nam");
-            ui.radio_value(&mut self.male, false, "Nữ");
-        });
-        ui.checkbox(&mut self.old_player, "Người chơi cũ (bỏ qua nhiệm vụ tân thủ)");
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.button("Tạo nhân vật").clicked() {
-                self.worker.send(NetCommand::CreateCharacter {
-                    nickname: self.nickname.trim().to_string(),
-                    male: self.male,
-                    old_player: self.old_player,
-                });
-            }
-            if ui.button("Quay lại").clicked() {
-                self.screen = Screen::Auth;
-            }
-        });
-    }
-
-    fn ui_server_select(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("Chọn máy chủ");
-            if ui.button("Đổi tài khoản").clicked() {
-                self.screen = Screen::Auth;
-            }
-        });
-        if let Some(info) = &self.http_info {
-            ui.label(format!("Nhân vật: {} (ID {})", info.nickname, info.player_id));
-        }
-        if let Some((i, m, b)) = self.data_counts {
-            ui.label(format!("Dữ liệu game: {i} vật phẩm · {m} bản đồ · {b} loại đạn"));
-        }
-        ui.separator();
-
-        let mode: TransportMode = self.cfg.transport.into();
-        let servers = self.servers.clone();
-        for s in servers {
-            ui.horizontal(|ui| {
-                ui.strong(&s.name);
-                ui.label(format!("(cổng {}, online: {})", s.port, s.online));
-                if ui.button("Vào game").clicked() {
-                    self.worker.send(NetCommand::ConnectServer {
-                        port: s.port,
-                        mode,
                     });
-                }
             });
-        }
+    }
+
+    fn ui_create_character(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.draw_backdrop(ui, 145);
+        egui::Area::new(egui::Id::new("create_char_card"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                egui::Frame::window(ui.style())
+                    .inner_margin(egui::Margin::same(18))
+                    .show(ui, |ui| {
+                        ui.set_width(450.0);
+                        ui.heading(
+                            egui::RichText::new("Tạo nhân vật mới")
+                                .color(egui::Color32::from_rgb(255, 222, 115)),
+                        );
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if let Some(tex) =
+                                self.avatars.get_or_request("", self.male, &self.worker)
+                            {
+                                ui.image((tex.id(), egui::Vec2::new(72.0, 90.0)));
+                            }
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label("Tên nhân vật:");
+                                    ui.text_edit_singleline(&mut self.nickname);
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("Giới tính:");
+                                    ui.radio_value(&mut self.male, true, "Nam");
+                                    ui.radio_value(&mut self.male, false, "Nữ");
+                                });
+                                ui.checkbox(&mut self.old_player, "Người chơi cũ (bỏ qua tân thủ)");
+                            });
+                        });
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Tạo nhân vật").clicked() {
+                                self.worker.send(NetCommand::CreateCharacter {
+                                    nickname: self.nickname.trim().to_string(),
+                                    male: self.male,
+                                    old_player: self.old_player,
+                                });
+                            }
+                            if ui.button("Quay lại").clicked() {
+                                self.screen = Screen::Auth;
+                            }
+                        });
+                    });
+            });
+    }
+
+    fn ui_server_select(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.draw_backdrop(ui, 125);
+        egui::Area::new(egui::Id::new("server_select_card"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                egui::Frame::window(ui.style())
+                    .inner_margin(egui::Margin::same(18))
+                    .show(ui, |ui| {
+                        ui.set_width(520.0);
+                        ui.horizontal(|ui| {
+                            ui.heading(
+                                egui::RichText::new("Chọn máy chủ")
+                                    .color(egui::Color32::from_rgb(255, 222, 115)),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Đổi tài khoản").clicked() {
+                                        self.screen = Screen::Auth;
+                                    }
+                                },
+                            );
+                        });
+                        if let Some(info) = &self.http_info {
+                            ui.label(format!("Nhân vật: {} (ID {})", info.nickname, info.player_id));
+                        }
+                        if let Some((i, m, b)) = self.data_counts {
+                            ui.small(format!(
+                                "Dữ liệu game: {i} vật phẩm · {m} bản đồ · {b} loại đạn"
+                            ));
+                        }
+                        ui.separator();
+
+                        let mode: TransportMode = self.cfg.transport.into();
+                        let servers = self.servers.clone();
+                        ui.horizontal_wrapped(|ui| {
+                            for s in servers {
+                                ui.group(|ui| {
+                                    ui.set_min_width(230.0);
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.strong(
+                                                egui::RichText::new(&s.name)
+                                                    .size(15.0)
+                                                    .color(egui::Color32::from_rgb(255, 232, 150)),
+                                            );
+                                            ui.small(format!(
+                                                "Cổng {} · Online: {}",
+                                                s.port, s.online
+                                            ));
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui.button("Vào game").clicked() {
+                                                    self.worker.send(NetCommand::ConnectServer {
+                                                        port: s.port,
+                                                        mode,
+                                                    });
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            }
+                        });
+                    });
+            });
     }
 
     fn ui_chat_panel(&mut self, ui: &mut egui::Ui, channel: u8) {
-        ui.label("Trò chuyện:");
         egui::ScrollArea::vertical()
-            .id_salt("chat_scroll")
+            .id_salt(("chat_scroll", channel))
             .stick_to_bottom(true)
-            .max_height(110.0)
+            .max_height(88.0)
             .show(ui, |ui| {
                 for m in &self.chat_log {
                     ui.label(format!("[{}] {}: {}", m.channel, m.sender, m.text));
@@ -541,7 +677,7 @@ impl DdtankApp {
         ui.horizontal(|ui| {
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut self.chat_input)
-                    .desired_width(360.0)
+                    .desired_width(250.0)
                     .hint_text("Nhập tin nhắn..."),
             );
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -553,89 +689,14 @@ impl DdtankApp {
         });
     }
 
-    fn ui_lobby(&mut self, ui: &mut egui::Ui) {
+    fn ui_rooms_modal_body(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Sảnh Game (M4)");
-            if let Some((mode, port)) = self.active_transport {
-                ui.label(format!("| Kết nối: {mode:?} :{port}"));
-            }
-            if ui.button("Ngắt kết nối").clicked() {
-                self.worker.send(NetCommand::Disconnect);
-            }
-        });
-
-        if let Some(p) = &self.player {
-            ui.horizontal(|ui| {
-                if let Some(tex) = self.avatars.get_or_request(&p.style, p.sex, &self.worker) {
-                    ui.image((tex.id(), egui::Vec2::new(40.0, 50.0)));
-                }
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("Lực chiến: {}", p.fight_power));
-                        ui.label(format!("| Vàng: {}", p.gold));
-                        ui.label(format!("| Xu: {}", p.money));
-                        ui.label(format!("| VIP: {}", p.vip_level));
-                    });
-                    ui.label(format!(
-                        "Công/Thủ/Nhanh/May: {}/{}/{}/{}",
-                        p.attack, p.defence, p.agility, p.luck
-                    ));
-                });
-            });
-        }
-
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Rooms, "⚔ Sảnh & Phòng");
-            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Bag, "🎒 Túi đồ & Trang bị");
-            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Shop, "🛒 Cửa hàng");
-            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Forge, "🔨 Tiệm Rèn");
-            if ui
-                .selectable_value(&mut self.lobby_tab, LobbyTab::Mail, "✉ Hòm thư")
-                .clicked()
-            {
-                self.worker.send(NetCommand::RefreshMail);
-            }
-            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Quests, "📜 Nhiệm vụ");
-        });
-        ui.separator();
-
-        let male = self.player.as_ref().map(|p| p.sex).unwrap_or(self.male);
-        match self.lobby_tab {
-            LobbyTab::Bag => {
-                self.inventory
-                    .ui_bag(ui, &self.worker, self.game_data.as_ref(), &mut self.icons, male);
-                return;
-            }
-            LobbyTab::Shop => {
-                self.inventory
-                    .ui_shop(ui, &self.worker, self.game_data.as_ref(), &mut self.icons, male);
-                return;
-            }
-            LobbyTab::Forge => {
-                self.inventory
-                    .ui_forge(ui, &self.worker, self.game_data.as_ref(), &mut self.icons, male);
-                return;
-            }
-            LobbyTab::Mail => {
-                self.social.ui_mail(ui, &self.worker);
-                return;
-            }
-            LobbyTab::Quests => {
-                self.social
-                    .ui_quests(ui, &self.worker, self.game_data.as_ref());
-                return;
-            }
-            LobbyTab::Rooms => {}
-        }
-
-        ui.horizontal(|ui| {
-            ui.strong("Danh sách phòng:");
-            if ui.selectable_label(self.hall_type == 1, "Chiến đấu (PvP)").clicked() {
+            ui.strong("Khu vực:");
+            if ui.selectable_label(self.hall_type == 1, "⚔ Chiến đấu (PvP)").clicked() {
                 self.hall_type = 1;
                 self.worker.send(NetCommand::RefreshRoomList { hall_type: 1 });
             }
-            if ui.selectable_label(self.hall_type == 2, "Viễn chinh (PvE)").clicked() {
+            if ui.selectable_label(self.hall_type == 2, "⛵ Viễn chinh (PvE)").clicked() {
                 self.hall_type = 2;
                 self.worker.send(NetCommand::RefreshRoomList { hall_type: 2 });
             }
@@ -647,11 +708,11 @@ impl DdtankApp {
         });
 
         ui.horizontal(|ui| {
-            ui.label("Tạo phòng:");
-            ui.add(egui::TextEdit::singleline(&mut self.new_room_name).desired_width(180.0));
+            ui.label("Tên phòng:");
+            ui.add(egui::TextEdit::singleline(&mut self.new_room_name).desired_width(165.0));
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_room_pass)
-                    .desired_width(90.0)
+                    .desired_width(80.0)
                     .hint_text("Mật khẩu"),
             );
             if ui.button("Tạo phòng PvP").clicked() {
@@ -670,9 +731,10 @@ impl DdtankApp {
             }
         });
 
+        ui.separator();
         egui::ScrollArea::vertical()
             .id_salt("rooms_scroll")
-            .max_height(150.0)
+            .max_height(210.0)
             .show(ui, |ui| {
                 if self.rooms.is_empty() {
                     ui.label("Chưa có phòng nào. Hãy bấm 'Tạo phòng PvP', 'Tạo phòng PvE' hoặc 'Làm mới'.");
@@ -680,68 +742,255 @@ impl DdtankApp {
                     let hall = self.hall_type;
                     let rooms = self.rooms.clone();
                     for r in rooms {
-                        ui.horizontal(|ui| {
-                            ui.strong(format!("#{} {}", r.room_id, r.name));
-                            ui.label(format!(
-                                "({}/{}) {}",
-                                r.player_count,
-                                r.places_count,
-                                if r.is_playing { "[Đang đấu]" } else { "[Đang chờ]" }
-                            ));
-                            if !r.is_playing && ui.button("Vào phòng").clicked() {
-                                self.worker.send(NetCommand::JoinRoom {
-                                    hall_type: hall,
-                                    room_id: r.room_id,
-                                    password: String::new(),
+                        ui.group(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.strong(format!("#{} {}", r.room_id, r.name));
+                                ui.label(format!(
+                                    "({}/{}) {}",
+                                    r.player_count,
+                                    r.places_count,
+                                    if r.is_playing { "[Đang đấu]" } else { "[Đang chờ]" }
+                                ));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if !r.is_playing && ui.button("Vào phòng").clicked() {
+                                        self.worker.send(NetCommand::JoinRoom {
+                                            hall_type: hall,
+                                            room_id: r.room_id,
+                                            password: String::new(),
+                                        });
+                                    }
                                 });
-                            }
+                            });
                         });
                     }
                 }
             });
+    }
 
-        ui.separator();
-        self.ui_chat_panel(ui, 5);
+    fn ui_lobby(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let rect = self.draw_backdrop(ui, 0);
 
-        ui.add_space(6.0);
-        if let Some(data) = &self.game_data {
-            ui.collapsing(
-                format!("Tra cứu XML ({} vật phẩm, {} map)", data.items.len(), data.maps.len()),
-                |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Tìm:");
-                        ui.text_edit_singleline(&mut self.search_query);
-                    });
-                    let q = self.search_query.to_lowercase();
-                    egui::ScrollArea::vertical().max_height(110.0).show(ui, |ui| {
-                        let mut shown = 0;
-                        for item in data.items.values() {
-                            if q.is_empty() || item.name.to_lowercase().contains(&q) {
-                                ui.label(format!(
-                                    "[{}] {} (ATK {} DEF {} AGI {} LUK {})",
-                                    item.template_id, item.name, item.attack, item.defence, item.agility, item.luck
-                                ));
-                                shown += 1;
-                                if shown >= 30 {
-                                    break;
-                                }
-                            }
-                        }
-                    });
-                },
-            );
+        // Interactive building hotspots on the 1000x600 Gunny Quảng trường
+        let buildings: &[(&str, (f32, f32, f32, f32), LobbyTab, Option<i32>)] = &[
+            ("⚔ Phòng Game", (0.38, 0.21, 0.59, 0.62), LobbyTab::Rooms, Some(1)),
+            ("⛵ Viễn Chinh", (0.73, 0.66, 0.99, 0.98), LobbyTab::Rooms, Some(2)),
+            ("🛒 Cửa Hàng", (0.48, 0.62, 0.68, 0.96), LobbyTab::Shop, None),
+            ("🔨 Tiệm Rèn", (0.64, 0.38, 0.78, 0.65), LobbyTab::Forge, None),
+        ];
+
+        let mut clicked_building: Option<(LobbyTab, Option<i32>)> = None;
+        if self.active_modal.is_none() {
+            for &(label, (x0, y0, x1, y1), tab, hall_opt) in buildings {
+                let b_rect = egui::Rect::from_min_max(
+                    egui::Pos2::new(rect.left() + rect.width() * x0, rect.top() + rect.height() * y0),
+                    egui::Pos2::new(rect.left() + rect.width() * x1, rect.top() + rect.height() * y1),
+                );
+                let resp = ui.interact(b_rect, ui.id().with(label), egui::Sense::click());
+                let hovered = resp.hovered();
+                let painter = ui.painter();
+                if hovered {
+                    painter.rect_filled(
+                        b_rect,
+                        10.0,
+                        egui::Color32::from_rgba_unmultiplied(255, 225, 110, 48),
+                    );
+                    painter.rect_stroke(
+                        b_rect,
+                        10.0,
+                        egui::Stroke::new(2.5_f32, egui::Color32::from_rgb(255, 225, 110)),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                // Crisp Gunny signboard pill at the top-center of each building
+                let sign_center = egui::Pos2::new(b_rect.center().x, b_rect.top() + 14.0);
+                let galley = painter.layout_no_wrap(
+                    label.to_string(),
+                    egui::FontId::proportional(if hovered { 14.0 } else { 12.5 }),
+                    if hovered {
+                        egui::Color32::from_rgb(255, 240, 150)
+                    } else {
+                        egui::Color32::WHITE
+                    },
+                );
+                let pad = egui::Vec2::new(8.0, 3.0);
+                let pill = egui::Rect::from_center_size(sign_center, galley.size() + pad * 2.0);
+                painter.rect_filled(
+                    pill,
+                    6.0,
+                    egui::Color32::from_rgba_unmultiplied(18, 28, 48, if hovered { 235 } else { 195 }),
+                );
+                painter.rect_stroke(
+                    pill,
+                    6.0,
+                    egui::Stroke::new(
+                        1.2_f32,
+                        if hovered {
+                            egui::Color32::from_rgb(255, 220, 100)
+                        } else {
+                            egui::Color32::from_rgb(212, 161, 67)
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                painter.galley(pill.min + pad, galley, egui::Color32::WHITE);
+
+                if resp.clicked() {
+                    clicked_building = Some((tab, hall_opt));
+                }
+            }
         }
 
-        ui.collapsing("Nhật ký gói tin", |ui| {
-            egui::ScrollArea::vertical()
-                .stick_to_bottom(true)
-                .max_height(130.0)
-                .show(ui, |ui| {
-                    for line in &self.packet_log {
-                        ui.monospace(line);
+        if let Some((tab, hall_opt)) = clicked_building {
+            if let Some(ht) = hall_opt {
+                self.hall_type = ht;
+                self.worker.send(NetCommand::RefreshRoomList { hall_type: ht });
+            }
+            self.active_modal = Some(tab);
+        }
+
+        // Top-left Gunny Player HUD Badge
+        egui::Area::new(egui::Id::new("hall_player_hud"))
+            .fixed_pos(rect.min + egui::Vec2::new(10.0, 10.0))
+            .show(ctx, |ui| {
+                egui::Frame::window(ui.style())
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if let Some(p) = &self.player {
+                                if let Some(tex) = self.avatars.get_or_request(&p.style, p.sex, &self.worker) {
+                                    ui.image((tex.id(), egui::Vec2::new(42.0, 52.0)));
+                                }
+                                ui.vertical(|ui| {
+                                    let nick = self
+                                        .http_info
+                                        .as_ref()
+                                        .map(|i| i.nickname.as_str())
+                                        .unwrap_or("Gunner");
+                                    ui.horizontal(|ui| {
+                                        ui.strong(
+                                            egui::RichText::new(nick)
+                                                .size(14.0)
+                                                .color(egui::Color32::from_rgb(255, 226, 120)),
+                                        );
+                                        ui.small(format!("LC: {} · VIP {}", p.fight_power, p.vip_level));
+                                    });
+                                    ui.small(format!("Vàng: {} · Xu: {}", p.gold, p.money));
+                                    ui.small(format!(
+                                        "Công/Thủ/Nhanh/May: {}/{}/{}/{}",
+                                        p.attack, p.defence, p.agility, p.luck
+                                    ));
+                                });
+                            } else {
+                                ui.label("Đang tải nhân vật...");
+                            }
+                            if ui.small_button("Thoát").clicked() {
+                                self.worker.send(NetCommand::Disconnect);
+                            }
+                        });
+                    });
+            });
+
+        // Bottom-left Compact Chat Overlay
+        egui::Area::new(egui::Id::new("hall_chat_hud"))
+            .fixed_pos(egui::Pos2::new(rect.left() + 10.0, rect.bottom() - 134.0))
+            .show(ctx, |ui| {
+                egui::Frame::window(ui.style())
+                    .fill(egui::Color32::from_rgba_unmultiplied(16, 24, 42, 205))
+                    .inner_margin(egui::Margin::same(6))
+                    .show(ui, |ui| {
+                        ui.set_width(310.0);
+                        self.ui_chat_panel(ui, 5);
+                    });
+            });
+
+        // Bottom-right Quick Action Dock
+        egui::Area::new(egui::Id::new("hall_dock_hud"))
+            .fixed_pos(egui::Pos2::new(rect.right() - 385.0, rect.bottom() - 48.0))
+            .show(ctx, |ui| {
+                egui::Frame::window(ui.style())
+                    .inner_margin(egui::Margin::same(6))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.button("🎒 Túi đồ").clicked() {
+                                self.active_modal = Some(LobbyTab::Bag);
+                            }
+                            if ui.button("✉ Hòm thư").clicked() {
+                                self.worker.send(NetCommand::RefreshMail);
+                                self.active_modal = Some(LobbyTab::Mail);
+                            }
+                            if ui.button("📜 Nhiệm vụ").clicked() {
+                                self.active_modal = Some(LobbyTab::Quests);
+                            }
+                            if ui.button("⚔ PvP").clicked() {
+                                self.hall_type = 1;
+                                self.worker.send(NetCommand::RefreshRoomList { hall_type: 1 });
+                                self.active_modal = Some(LobbyTab::Rooms);
+                            }
+                            if ui.button("⛵ PvE").clicked() {
+                                self.hall_type = 2;
+                                self.worker.send(NetCommand::RefreshRoomList { hall_type: 2 });
+                                self.active_modal = Some(LobbyTab::Rooms);
+                            }
+                        });
+                    });
+            });
+
+        // Centered Gunny Modal Overlay when a building or dock icon is opened
+        if let Some(tab) = self.active_modal {
+            let title = match tab {
+                LobbyTab::Rooms => {
+                    if self.hall_type == 2 {
+                        "⛵ Bến Tàu Viễn Chinh (PvE)"
+                    } else {
+                        "⚔ Phòng Game (PvP)"
+                    }
+                }
+                LobbyTab::Bag => "🎒 Túi đồ & Trang bị",
+                LobbyTab::Shop => "🛒 Cửa hàng Gunny",
+                LobbyTab::Forge => "🔨 Tiệm Rèn",
+                LobbyTab::Mail => "✉ Hòm thư",
+                LobbyTab::Quests => "📜 Nhiệm vụ",
+            };
+            let mut open = true;
+            let male = self.player.as_ref().map(|p| p.sex).unwrap_or(self.male);
+            egui::Window::new(title)
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .fixed_size(egui::Vec2::new(680.0, 380.0))
+                .show(ctx, |ui| match tab {
+                    LobbyTab::Rooms => self.ui_rooms_modal_body(ui),
+                    LobbyTab::Bag => self.inventory.ui_bag(
+                        ui,
+                        &self.worker,
+                        self.game_data.as_ref(),
+                        &mut self.icons,
+                        male,
+                    ),
+                    LobbyTab::Shop => self.inventory.ui_shop(
+                        ui,
+                        &self.worker,
+                        self.game_data.as_ref(),
+                        &mut self.icons,
+                        male,
+                    ),
+                    LobbyTab::Forge => self.inventory.ui_forge(
+                        ui,
+                        &self.worker,
+                        self.game_data.as_ref(),
+                        &mut self.icons,
+                        male,
+                    ),
+                    LobbyTab::Mail => self.social.ui_mail(ui, &self.worker),
+                    LobbyTab::Quests => {
+                        self.social.ui_quests(ui, &self.worker, self.game_data.as_ref())
                     }
                 });
-        });
+            if !open {
+                self.active_modal = None;
+            }
+        }
     }
 
     fn ui_room(&mut self, ui: &mut egui::Ui) {
@@ -876,6 +1125,13 @@ impl eframe::App for DdtankApp {
         self.process_events();
         self.avatars.sync(ctx);
         self.icons.sync(ctx);
+        if let Some(bmp) = self.hall_bg_pending.take() {
+            let ci = egui::ColorImage::from_rgba_unmultiplied(
+                [bmp.width as usize, bmp.height as usize],
+                &bmp.pixels,
+            );
+            self.hall_bg_tex = Some(ctx.load_texture("hall_bg", ci, egui::TextureOptions::LINEAR));
+        }
 
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -921,28 +1177,38 @@ impl eframe::App for DdtankApp {
             });
         });
 
-        egui::CentralPanel::default().show(ctx, |ui| match self.screen {
-            Screen::Auth => self.ui_auth(ui),
-            Screen::CreateCharacter => self.ui_create_character(ui),
-            Screen::ServerSelect => self.ui_server_select(ui),
-            Screen::Lobby => self.ui_lobby(ui),
-            Screen::Room => self.ui_room(ui),
-            Screen::Battle => {
-                if self.battle.ui(
-                    ui,
-                    ctx,
-                    &self.worker,
-                    self.game_data.as_ref(),
-                    &mut self.avatars,
-                    &mut self.icons,
-                ) {
-                    self.screen = Screen::Room;
-                    if self.audio.current_bgm() != Some("062") {
-                        self.worker.send(NetCommand::LoadBgm("062".into()));
+        let panel_frame = if matches!(
+            self.screen,
+            Screen::Auth | Screen::CreateCharacter | Screen::ServerSelect | Screen::Lobby
+        ) {
+            egui::Frame::NONE
+        } else {
+            egui::Frame::central_panel(&ctx.style())
+        };
+        egui::CentralPanel::default()
+            .frame(panel_frame)
+            .show(ctx, |ui| match self.screen {
+                Screen::Auth => self.ui_auth(ui, ctx),
+                Screen::CreateCharacter => self.ui_create_character(ui, ctx),
+                Screen::ServerSelect => self.ui_server_select(ui, ctx),
+                Screen::Lobby => self.ui_lobby(ui, ctx),
+                Screen::Room => self.ui_room(ui),
+                Screen::Battle => {
+                    if self.battle.ui(
+                        ui,
+                        ctx,
+                        &self.worker,
+                        self.game_data.as_ref(),
+                        &mut self.avatars,
+                        &mut self.icons,
+                    ) {
+                        self.screen = Screen::Room;
+                        if self.audio.current_bgm() != Some("062") {
+                            self.worker.send(NetCommand::LoadBgm("062".into()));
+                        }
                     }
                 }
-            }
-        });
+            });
     }
 }
 

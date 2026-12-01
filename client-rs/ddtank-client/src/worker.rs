@@ -165,6 +165,7 @@ pub enum NetEvent {
         template_id: i32,
         bitmap: RgbaBitmap,
     },
+    HallBgLoaded(RgbaBitmap),
     MapAssets {
         map_id: i32,
         back: Option<RgbaBitmap>,
@@ -699,6 +700,17 @@ async fn fetch_servers_and_data(
             track_id: "062".into(),
             bytes: bgm_bytes,
         });
+    }
+    if let Some(hall_swf) = fetch_cached_bytes(
+        portal.base_url(),
+        "flash/ui/vietnam/swf/hall.swf",
+        &PathBuf::from("cache/ui/hall.swf"),
+    )
+    .await
+    {
+        if let Some(bmp) = crate::ui_assets::extract_hall_background(&hall_swf) {
+            send(NetEvent::HallBgLoaded(bmp));
+        }
     }
 }
 
