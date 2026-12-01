@@ -29,6 +29,52 @@ use winit::window::Window;
 
 static NEXT_PLAYER_ID: AtomicI64 = AtomicI64::new(1);
 
+/// Tighter `gc-arena` pacing than Ruffle's default (`sleep_factor = 0.5`).
+///
+/// `gc-arena` tracks only `Gc<T>` pointer counts and does not see the multi-MB external
+/// allocations behind `BitmapData` (`Vec<Color>` + `wgpu::Texture`), `NetStream` (FLV buffers),
+/// or `ByteArray`. Lowering `sleep_factor` to `0.15` wakes the incremental collector 3.3x
+/// sooner so dead textures and audio buffers do not pile up to gigabytes over long sessions.
+const LOW_MEMORY_GC_PACING: gc_arena::metrics::Pacing = gc_arena::metrics::Pacing {
+    sleep_factor: 0.15,
+    min_sleep: 256,
+    mark_factor: 0.1,
+    trace_factor: 0.35,
+    keep_factor: 0.05,
+    drop_factor: 0.15,
+    free_factor: 0.25,
+};
+
+/// Applies [`LOW_MEMORY_GC_PACING`] to a Ruffle `Player`'s `gc-arena`.
+pub fn configure_low_memory_gc(player: &mut Player) {
+    player.update(|context| {
+        context.gc_context.metrics().set_pacing(LOW_MEMORY_GC_PACING);
+    });
+}
+
+/// Triggers one complete AVM2 `gc-arena` mark + sweep cycle and returns `(gc_before, gc_after)`.
+pub fn force_gc_cycle(player: &mut Player) -> (usize, usize) {
+    let before = player.update(|context| {
+        let metrics = context.gc_context.metrics();
+        let total = metrics.total_gc_count();
+        if total > 0 {
+            let full_cycle_debt = (total as f64)
+                * (LOW_MEMORY_GC_PACING.sleep_factor
+                    + LOW_MEMORY_GC_PACING.mark_factor
+                    + LOW_MEMORY_GC_PACING.trace_factor
+                    + LOW_MEMORY_GC_PACING.drop_factor
+                    + LOW_MEMORY_GC_PACING.free_factor);
+            let needed = (full_cycle_debt.max(512.0) - metrics.allocation_debt()).max(0.0);
+            if needed > 0.0 {
+                metrics.adjust_debt(needed);
+            }
+        }
+        total
+    });
+    let after = player.update(|context| context.gc_context.metrics().total_gc_count());
+    (before, after)
+}
+
 struct WinitExecutor {
     event_loop: EventLoopProxy<LauncherEvent>,
     player_id: i64,
@@ -208,6 +254,7 @@ impl PlayerController {
         {
             let mut lock = player.lock().expect("Player lock available");
             crate::crash::set_avm2_callstack(Some(lock.callstack()));
+            configure_low_memory_gc(&mut lock);
             lock.set_volume(volume.clamp(0.0, 1.0));
 
             let (sans, serif, mono) = default_vietnamese_font_chains();
@@ -235,9 +282,52 @@ impl PlayerController {
 
     pub fn destroy(&mut self) {
         crate::crash::set_avm2_callstack(None);
-        self.active = None;
+        let had_active = self.active.take().is_some();
         reset_socket_status(&self.socket_status);
         self.window.set_title("DDTank 4.1 — Ruffle Launcher");
+        if had_active {
+            // Immediately reclaim completed GPU submissions and sub-allocated texture heaps
+            // dropped with the previous `Player` / `WgpuRenderBackend` instance.
+            let _ = self.descriptors.device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(2)),
+            });
+        }
+    }
+
+    /// Reclaims dead AVM2 objects (`BitmapData`, `NetStream`, `ByteArray`) via a full
+    /// `gc-arena` mark+sweep cycle and flushes Ruffle's unbounded `WgpuRenderBackend::texture_pool`.
+    ///
+    /// Returns `Some((gc_before, gc_after))` when a player is active and accessible.
+    pub fn reclaim_memory(&self, wait_for_gpu: bool) -> Option<(usize, usize)> {
+        let stats = {
+            let mut player = self.get()?;
+            let (gc_before, gc_after) = force_gc_cycle(&mut player);
+
+            // `WgpuRenderBackend::texture_pool` caches intermediate filter/blend/mask textures
+            // keyed by exact pixel size forever and only clears them in `set_viewport_dimensions`.
+            // Calling it directly on the renderer (instead of `Player::set_viewport_dimensions`)
+            // skips AS3 `Event.RESIZE`, and `MovieView::resize` reuses the existing movie texture
+            // when dimensions are unchanged (zero flicker).
+            let renderer = player.renderer_mut();
+            let dims = renderer.viewport_dimensions();
+            if dims.width > 0 && dims.height > 0 {
+                renderer.set_viewport_dimensions(dims);
+            }
+
+            (gc_before, gc_after)
+        };
+
+        let poll_type = if wait_for_gpu {
+            wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(2)),
+            }
+        } else {
+            wgpu::PollType::Poll
+        };
+        let _ = self.descriptors.device.poll(poll_type);
+        Some(stats)
     }
 
     pub fn get(&self) -> Option<MutexGuard<'_, Player>> {
@@ -351,9 +441,13 @@ mod tests {
         lock.set_volume(0.75);
 
         // Tick 5 frames (200ms) headlessly to verify AVM2 startup executes without panicking.
+        configure_low_memory_gc(&mut lock);
         for _ in 0..5 {
             lock.tick(ruffle_core::FloatDuration::from_millis(40.0));
         }
+        let (gc_before, gc_after) = force_gc_cycle(&mut lock);
+        assert!(gc_before > 0);
+        assert!(gc_after > 0);
         assert!(lock.is_playing());
     }
 }

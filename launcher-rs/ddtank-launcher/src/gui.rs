@@ -1,5 +1,6 @@
 use crate::cache::{CacheDiskStats, scan_cache_dir};
 use crate::config::{LauncherConfig, QualityPreset, TransportMode};
+use crate::memory::MemorySnapshot;
 use crate::movie_view::TOOLBAR_HEIGHT;
 use crate::portal::LaunchSession;
 use crate::socket::{SharedSocketStatus, SocketStatus, snapshot_socket_status};
@@ -26,6 +27,7 @@ pub enum UiAction {
     VolumeChanged(f32),
     QualityChanged(QualityPreset),
     ResetAudio,
+    ReclaimMemory,
     ClearCache,
     ToggleFullscreen,
     ReloadGame,
@@ -73,6 +75,7 @@ impl LauncherUiState {
 
     /// Renders either the full-window Login/Register screen (when no game is active)
     /// or the slim 32px in-game toolbar (when playing in windowed mode).
+    #[expect(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -80,13 +83,14 @@ impl LauncherUiState {
         is_fullscreen: bool,
         session: Option<&LaunchSession>,
         socket_status: &SharedSocketStatus,
+        memory: &MemorySnapshot,
         player: Option<&mut Player>,
     ) -> Vec<UiAction> {
         let mut actions = Vec::new();
 
         if is_playing {
             if !is_fullscreen {
-                self.show_game_toolbar(ui, session, socket_status, &mut actions);
+                self.show_game_toolbar(ui, session, socket_status, memory, &mut actions);
             }
             if let Some(player) = player
                 && self.show_debug_ui
@@ -110,6 +114,7 @@ impl LauncherUiState {
         ui: &mut egui::Ui,
         session: Option<&LaunchSession>,
         socket_status: &SharedSocketStatus,
+        memory: &MemorySnapshot,
         actions: &mut Vec<UiAction>,
     ) {
         let bar_frame = Frame::new()
@@ -166,6 +171,23 @@ impl LauncherUiState {
                     ui.label(RichText::new(label).color(Color32::from_rgb(195, 204, 220)))
                         .on_hover_text(status.display_text());
 
+                    ui.separator();
+                    let ram_mb = memory.display_ram_mb();
+                    let ram_color = if ram_mb >= 2048.0 {
+                        Color32::from_rgb(255, 108, 108)
+                    } else if ram_mb >= 1200.0 {
+                        Color32::from_rgb(255, 204, 77)
+                    } else {
+                        Color32::from_rgb(156, 218, 178)
+                    };
+                    if ui
+                        .button(RichText::new(format!("🧹 {}", memory.format_short())).color(ram_color))
+                        .on_hover_text(memory.format_tooltip())
+                        .clicked()
+                    {
+                        actions.push(UiAction::ReclaimMemory);
+                    }
+
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("Đăng xuất").clicked() {
                             actions.push(UiAction::Logout);
@@ -182,7 +204,11 @@ impl LauncherUiState {
                         }
 
                         let quality_label = format!("Đồ họa: {}", self.config.quality.label());
-                        if ui.button(quality_label).clicked() {
+                        if ui
+                            .button(quality_label)
+                            .on_hover_text("Cao = 4x MSAA (tốn VRAM/RAM hơn), Trung bình = 2x MSAA, Thấp = 1x (nhẹ nhất)")
+                            .clicked()
+                        {
                             self.config.quality = self.config.quality.next();
                             self.config.save();
                             actions.push(UiAction::QualityChanged(self.config.quality));

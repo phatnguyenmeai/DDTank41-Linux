@@ -7,6 +7,7 @@ mod events;
 mod external;
 mod gui;
 mod input;
+mod memory;
 mod movie_view;
 mod navigator;
 mod player;

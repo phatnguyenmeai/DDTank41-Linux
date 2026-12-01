@@ -2,6 +2,7 @@ use crate::config::{GraphicsBackendPref, LauncherConfig, TransportMode};
 use crate::events::LauncherEvent;
 use crate::gui::{LauncherUiState, NoticeKind, UiAction};
 use crate::input::{winit_input_to_ruffle_key_descriptor, winit_to_ruffle_text_control};
+use crate::memory::{MemorySnapshot, sample_memory};
 use crate::movie_view::{MovieView, MovieViewRenderer, TOOLBAR_HEIGHT};
 use crate::player::PlayerController;
 use crate::portal::{LaunchSession, PortalClient};
@@ -12,9 +13,7 @@ use egui::ViewportId;
 use ruffle_core::events::{ImeEvent, ImeNotification, MouseButton as RuffleMouseButton, MouseWheelDelta, PlayerNotification};
 use ruffle_core::{FloatDuration, PlayerEvent};
 use ruffle_render::backend::ViewportDimensions;
-use ruffle_render_wgpu::backend::{
-    WgpuRenderBackend, create_wgpu_instance, request_adapter_and_device,
-};
+use ruffle_render_wgpu::backend::{WgpuRenderBackend, create_wgpu_instance};
 use ruffle_render_wgpu::descriptors::Descriptors;
 use std::any::Any;
 use std::sync::Arc;
@@ -32,6 +31,18 @@ const DEFAULT_STAGE_HEIGHT: u32 = 600;
 
 /// Cap single-frame delta to avoid huge catch-up spikes after minimize / sleep / Alt-Tab.
 const MAX_TICK_DT: Duration = Duration::from_millis(250);
+
+/// How often to refresh the RAM / GPU allocator telemetry shown in the toolbar.
+const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Routine interval to run AVM2 GC + flush Ruffle's unbounded `TexturePool`.
+const PERIODIC_RECLAIM_INTERVAL: Duration = Duration::from_secs(45);
+
+/// Minimum cooldown between aggressive GPU-wait reclaims when GPU reserved memory is high.
+const HIGH_GPU_RECLAIM_COOLDOWN: Duration = Duration::from_secs(15);
+
+/// Trigger an early GPU-wait reclaim if `wgpu`'s reserved sub-allocator heaps exceed this threshold.
+const HIGH_GPU_RESERVED_BYTES: u64 = 384 * 1024 * 1024;
 
 /// Startup options passed from CLI flags.
 #[derive(Debug, Clone)]
@@ -70,6 +81,9 @@ struct WindowHost {
     last_gui_render: Instant,
     repaint_after: Duration,
     last_credentials: Option<(String, String, String)>,
+    memory_snapshot: MemorySnapshot,
+    last_memory_sample: Instant,
+    last_memory_reclaim: Instant,
 }
 
 impl WindowHost {
@@ -82,12 +96,14 @@ impl WindowHost {
     ) -> anyhow::Result<Self> {
         let (instance, backend) = select_wgpu_backend(&window, startup.graphics)?;
         let surface = instance.create_surface(window.clone())?;
-        let (adapter, device, queue) = futures::executor::block_on(request_adapter_and_device(
-            backend,
-            &instance,
-            Some(&surface),
-            wgpu::PowerPreference::HighPerformance,
-        ))
+        let (adapter, device, queue) = futures::executor::block_on(
+            request_low_memory_adapter_and_device(
+                backend,
+                &instance,
+                Some(&surface),
+                wgpu::PowerPreference::HighPerformance,
+            ),
+        )
         .map_err(|e| anyhow!("Failed to request GPU adapter/device: {e}"))?;
 
         // Prevent non-fatal wgpu validation/transient GPU errors from panicking the launcher.
@@ -194,6 +210,9 @@ impl WindowHost {
             window.set_fullscreen(Some(Fullscreen::Borderless(None)));
         }
 
+        let now = Instant::now();
+        let initial_memory = sample_memory(&descriptors.device);
+
         let mut host = Self {
             window,
             descriptors,
@@ -213,11 +232,14 @@ impl WindowHost {
             mouse_pos: PhysicalPosition::new(0.0, 0.0),
             mouse_move_pending: false,
             modifiers: Modifiers::default(),
-            last_tick: Instant::now(),
+            last_tick: now,
             next_frame_time: None,
-            last_gui_render: Instant::now(),
+            last_gui_render: now,
             repaint_after: Duration::ZERO,
             last_credentials: None,
+            memory_snapshot: initial_memory,
+            last_memory_sample: now,
+            last_memory_reclaim: now,
         };
 
         if let Some(swf_url) = startup.direct_swf_url {
@@ -335,9 +357,12 @@ impl WindowHost {
             viewport,
         ) {
             Ok(()) => {
+                let now = Instant::now();
                 self.ui_state.busy = false;
                 self.ui_state.notice = None;
-                self.last_tick = Instant::now();
+                self.last_tick = now;
+                self.last_memory_sample = now;
+                self.last_memory_reclaim = now;
                 self.sync_player_viewport();
                 self.window.request_redraw();
             }
@@ -447,6 +472,10 @@ impl WindowHost {
                     let ok = self.player.reset_audio();
                     tracing::info!("Manual audio device reset: ok={ok}");
                 }
+                UiAction::ReclaimMemory => {
+                    self.run_memory_reclaim(true, "manual");
+                    self.window.request_redraw();
+                }
                 UiAction::ClearCache => {
                     match crate::cache::clear_cache_dir(&LauncherConfig::cache_dir()) {
                         Ok(()) => {
@@ -495,7 +524,7 @@ impl WindowHost {
         match event {
             LauncherEvent::TaskPoll(runnable) => {
                 self.player.poll(runnable);
-                self.render_movie_if_needed();
+                self.request_redraw_if_needed();
             }
             LauncherEvent::PlayerNotification(notification) => match notification {
                 PlayerNotification::ImeNotification(ime) => match ime {
@@ -797,7 +826,7 @@ impl WindowHost {
     fn handle_player_event(&mut self, event: PlayerEvent) -> bool {
         self.flush_mouse_move();
         let handled = self.player.handle_event(event);
-        self.render_movie_if_needed();
+        self.request_redraw_if_needed();
         handled
     }
 
@@ -808,24 +837,67 @@ impl WindowHost {
         if self.player.is_active() {
             let (x, y) = self.window_to_movie_position(self.mouse_pos);
             self.player.handle_event(PlayerEvent::MouseMove { x, y });
-            self.render_movie_if_needed();
+            self.request_redraw_if_needed();
         }
     }
 
-    fn render_movie_if_needed(&self) {
+    /// Requests a window redraw when Ruffle or egui has new output to display.
+    ///
+    /// Actual `Player::render()` GPU work is deferred until `WindowHost::render()` so
+    /// bursty input / `TaskPoll` events never submit multiple back-to-back Flash GPU
+    /// frames before `RedrawRequested` presents and polls `device.poll(...)`.
+    fn request_redraw_if_needed(&self) {
         if self.minimized || self.occluded {
             return;
         }
-        let mut player = self.player.get();
-        let needs_render = player.as_ref().is_some_and(|p| p.needs_render());
-        if needs_render
-            && let Some(p) = player.as_deref_mut()
-        {
-            p.render();
-        }
+        let player_needs = self.player.get().as_ref().is_some_and(|p| p.needs_render());
         let gui_needs = Instant::now().duration_since(self.last_gui_render) >= self.repaint_after;
-        if needs_render || gui_needs {
+        if player_needs || gui_needs {
             self.window.request_redraw();
+        }
+    }
+
+    fn run_memory_reclaim(&mut self, wait_for_gpu: bool, reason: &str) {
+        let before = sample_memory(&self.descriptors.device);
+        let gc_stats = self.player.reclaim_memory(wait_for_gpu);
+        let after = sample_memory(&self.descriptors.device);
+        self.memory_snapshot = after;
+        let now = Instant::now();
+        self.last_memory_sample = now;
+        self.last_memory_reclaim = now;
+        if let Some((gc_before, gc_after)) = gc_stats {
+            tracing::info!(
+                "Memory reclaim ({reason}, wait_gpu={wait_for_gpu}): RAM {:.0}->{:.0} MB, \
+                 GPU alloc/res {:.0}/{:.0} -> {:.0}/{:.0} MB, GC objects {gc_before}->{gc_after}",
+                before.display_ram_mb(),
+                after.display_ram_mb(),
+                before.gpu_allocated_mb(),
+                before.gpu_reserved_mb(),
+                after.gpu_allocated_mb(),
+                after.gpu_reserved_mb(),
+            );
+        }
+    }
+
+    fn maybe_maintain_memory(&mut self) {
+        let now = Instant::now();
+        if now.duration_since(self.last_memory_sample) < MEMORY_SAMPLE_INTERVAL {
+            return;
+        }
+        self.last_memory_sample = now;
+        self.memory_snapshot = sample_memory(&self.descriptors.device);
+
+        if !self.player.is_active() {
+            return;
+        }
+
+        let since_reclaim = now.duration_since(self.last_memory_reclaim);
+        if since_reclaim >= PERIODIC_RECLAIM_INTERVAL {
+            self.run_memory_reclaim(false, "periodic");
+        } else if self.memory_snapshot.gpu_reserved_bytes >= HIGH_GPU_RESERVED_BYTES
+            && since_reclaim >= HIGH_GPU_RECLAIM_COOLDOWN
+        {
+            self.run_memory_reclaim(true, "high_gpu_pressure");
         }
     }
 
@@ -844,9 +916,10 @@ impl WindowHost {
                     now + p.time_til_next_frame().max(Duration::from_millis(1))
                 });
             }
+            self.maybe_maintain_memory();
         }
 
-        self.render_movie_if_needed();
+        self.request_redraw_if_needed();
 
         if let Some(next_frame) = self.next_frame_time {
             event_loop.set_control_flow(ControlFlow::WaitUntil(next_frame));
@@ -881,6 +954,15 @@ impl WindowHost {
         let is_fullscreen = self.window.fullscreen().is_some();
         let session_clone = self.player.session().cloned();
         let raw_input = self.egui_winit.take_egui_input(&self.window);
+        let memory_snapshot = self.memory_snapshot;
+
+        // Render Flash into `MovieView` at most once per presented frame, paired directly
+        // with `device.poll(...)` below so staging belts and transient buffers cannot queue up.
+        if let Some(mut player_guard) = self.player.get()
+            && player_guard.needs_render()
+        {
+            player_guard.render();
+        }
 
         let mut actions = Vec::new();
         let mut full_output = {
@@ -892,6 +974,7 @@ impl WindowHost {
                     is_fullscreen,
                     session_clone.as_ref(),
                     &self.socket_status,
+                    &memory_snapshot,
                     player_guard.as_deref_mut(),
                 );
             })
@@ -1003,7 +1086,7 @@ pub struct LauncherApp {
     runtime: Option<tokio::runtime::Runtime>,
     event_loop_proxy: EventLoopProxy<LauncherEvent>,
     startup: Option<StartupOptions>,
-    font_database: fontdb::Database,
+    font_database: Option<fontdb::Database>,
 }
 
 impl LauncherApp {
@@ -1022,7 +1105,7 @@ impl LauncherApp {
             runtime: Some(runtime),
             event_loop_proxy,
             startup: Some(startup),
-            font_database,
+            font_database: Some(font_database),
         };
 
         event_loop.run_app(&mut app)?;
@@ -1053,9 +1136,10 @@ impl ApplicationHandler<LauncherEvent> for LauncherApp {
             );
 
             let startup = self.startup.take().expect("startup options present");
+            let font_database = self.font_database.take().unwrap_or_default();
             let host = WindowHost::new(
                 window,
-                self.font_database.clone(),
+                font_database,
                 startup,
                 self.event_loop_proxy.clone(),
                 runtime.handle().clone(),
@@ -1143,4 +1227,55 @@ fn select_wgpu_backend(
         }
     }
     Err(anyhow!("No compatible wgpu graphics backend found"))
+}
+
+/// Requests a `wgpu` adapter + device matching Ruffle's required limits/features,
+/// but configured with [`wgpu::MemoryHints::MemoryUsage`] instead of Ruffle's default
+/// `MemoryHints::Performance`.
+///
+/// In `wgpu-hal` 30.x (DX12 / Vulkan `gpu-allocator`), `Performance` allocates 128–256 MiB
+/// device memory blocks and 64–128 MiB host blocks per heap type, causing massive VRAM/shared-RAM
+/// bloat when textures fragment over long play sessions. `MemoryUsage` reduces block sizes to
+/// 8–64 MiB (device) and 4–32 MiB (host).
+async fn request_low_memory_adapter_and_device(
+    backend: wgpu::Backends,
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'static>>,
+    power_preference: wgpu::PowerPreference,
+) -> anyhow::Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference,
+            compatible_surface: surface,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        })
+        .await
+        .map_err(|e| anyhow!("No compatible GPU adapter for {backend:?}: {e}"))?;
+
+    let mut limits = wgpu::Limits::downlevel_webgl2_defaults();
+    limits = limits.using_resolution(adapter.limits());
+    limits = limits.using_alignment(adapter.limits());
+    limits.max_uniform_buffer_binding_size = adapter.limits().max_uniform_buffer_binding_size;
+    limits.max_inter_stage_shader_variables = adapter.limits().max_inter_stage_shader_variables;
+    limits.max_color_attachments = 4;
+
+    let optional_features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+        | wgpu::Features::TEXTURE_COMPRESSION_BC
+        | wgpu::Features::FLOAT32_FILTERABLE;
+    let features = optional_features & adapter.features();
+
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("ddtank_launcher_low_memory_device"),
+            required_features: features,
+            required_limits: limits,
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            trace: wgpu::Trace::Off,
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        })
+        .await
+        .map_err(|e| anyhow!("Failed to create wgpu device: {e}"))?;
+
+    Ok((adapter, device, queue))
 }

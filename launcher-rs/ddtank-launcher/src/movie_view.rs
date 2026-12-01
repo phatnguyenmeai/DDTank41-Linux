@@ -212,6 +212,13 @@ impl RenderTarget for MovieView {
     type Frame = MovieViewFrame;
 
     fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+        let width = width.max(1);
+        let height = height.max(1);
+        if self.texture.width() == width && self.texture.height() == height {
+            // Reuse existing presentation texture when dimensions are unchanged
+            // (e.g. during periodic `WgpuRenderBackend::texture_pool` eviction).
+            return;
+        }
         *self = MovieView::new(self.renderer.clone(), device, width, height);
     }
 

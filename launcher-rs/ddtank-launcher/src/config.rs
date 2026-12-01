@@ -120,7 +120,9 @@ impl Default for LauncherConfig {
             transport: TransportMode::Auto,
             volume: 0.8,
             muted: false,
-            quality: QualityPreset::High,
+            // Medium (2x MSAA) cuts MSAA render-target & filter texture VRAM/RAM in half vs High (4x MSAA)
+            // while keeping DDTank's 2D Flash art crisp.
+            quality: QualityPreset::Medium,
             cache_enabled: true,
         }
     }

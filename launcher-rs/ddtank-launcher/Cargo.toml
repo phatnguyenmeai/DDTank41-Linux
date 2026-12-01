@@ -39,6 +39,7 @@ egui-wgpu = { version = "0.36", features = ["winit"] }
 egui-winit = "0.36"
 fontdb = "0.23"
 futures = "0.3"
+gc-arena = "0.7"
 md5 = "0.7"
 memmap2 = "0.9"
 reqwest = { version = "0.13", default-features = false, features = ["cookies", "form", "rustls-no-provider"] }
@@ -58,7 +59,11 @@ wgpu = "30.0"
 winit = "0.30"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 slotmap = "1"

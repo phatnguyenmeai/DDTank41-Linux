@@ -17,6 +17,10 @@ Native desktop launcher for DDTank 4.1 (Gunny) embedding [`ruffle_core`](https:/
   - 8 MiB Windows stack size (`build.rs` `/STACK:8388608`) to prevent AVM2 stack overflows.
   - Prefers **DX12** on Windows (`--graphics auto|dx12|vulkan|gl`), catches non-fatal `wgpu` errors without panicking, and polls GPU memory cleanup every frame.
   - Writes logs to `%LOCALAPPDATA%\ddtank-launcher\logs\launcher.log` and full crash reports (with **AVM2 callstack**, GPU info, and Rust backtrace) to `crash.log`.
+- **Memory Optimization (Anti-RAM Bloat)**:
+  - Requests the `wgpu` device with `MemoryHints::MemoryUsage` (8–64 MiB DX12/Vulkan sub-allocation blocks instead of 128–256 MiB) and defaults to `QualityPreset::Medium` (2× MSAA).
+  - Defers `Player::render()` to at most once per `RedrawRequested` frame paired directly with `device.poll()`, preventing duplicate GPU submissions from piling up during bursty input/network events.
+  - Tightens Ruffle's `gc-arena` pacing (`sleep_factor = 0.15` vs default `0.5`) and periodically runs a full AVM2 GC cycle + flushes `WgpuRenderBackend::texture_pool` every 45s (or early when GPU reserved memory exceeds 384 MiB), with a live **🧹 RAM** monitor/cleanup button in the toolbar.
 - **Native Vietnamese fonts & IME**: loads system Unicode TTF fonts via `fontdb` + `FontDefinition::FontFile` for both Flash and launcher UI.
 
 ## Build & Run

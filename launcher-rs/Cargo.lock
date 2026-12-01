@@ -1037,6 +1037,7 @@ dependencies = [
  "egui-winit",
  "fontdb",
  "futures",
+ "gc-arena",
  "md5",
  "memmap2",
  "reqwest",
