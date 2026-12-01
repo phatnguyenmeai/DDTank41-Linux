@@ -15,7 +15,7 @@
     <link href="~/Styles/thickbox.css" rel="stylesheet" type="text/css" />
     <link href="~/Styles/popup.css" rel="stylesheet" type="text/css" />
     <link href="~/Scripts/scroll/css/website.css" rel="stylesheet" type="text/css" />
-    <link href="~/Styles/Site.css?v=3" rel="stylesheet" type="text/css" />
+    <link href="~/Styles/Site.css?v=4" rel="stylesheet" type="text/css" />
     <script src="../Scripts/jquery-1.7.min.js" type="text/javascript"></script>
     <script src="../Scripts/thickbox.js" type="text/javascript"></script>
     <script src="../Scripts/smartpaginator.js?v=2" type="text/javascript"></script>
@@ -311,6 +311,24 @@
                 $("#miniPanel_overlay2").css({ display: "none" });
                 $("#miniPanelContent1").css({ display: "none" });
             }
+            function hideAllModals2() {
+                $("#miniPanel_overlay2").css({ display: "none" });
+                $("#printTBCount").css({ display: "none" });
+                $("#custom_ItemsContent").css({ display: "none" });
+                $("#miniPanelContent1").css({ display: "none" });
+            }
+            $(function () {
+                // Move modals out of .page (which has backdrop-filter + overflow:hidden) so fixed positioning and z-index always sit above #miniPanel_overlay2
+                var $form = $("#mainForm");
+                $("#printTBCount, #custom_ItemsContent").appendTo($form);
+                $(document).on("keydown", function (e) {
+                    if (e.keyCode === 27) {
+                        hideAllModals2();
+                        if (typeof tb_hideMiniPanel === "function") tb_hideMiniPanel();
+                        tb_hideDivprintResult();
+                    }
+                });
+            });
         </script>
 
         <div id="page" class="page">
@@ -338,7 +356,6 @@
             </div>
 
             <div class="main">
-                <div id="printTBCount" style="display:none;"></div>
                 <asp:ContentPlaceHolder ID="MainContent" runat="server" />
             </div>
         </div>
@@ -357,7 +374,9 @@
         <div id="miniPanel_overlay" onclick="tb_hideMiniPanel();" class="TB_overlayBG">
             <div id="insertScript"></div>
         </div>
-        <div id="miniPanel_overlay2" class="TB_overlayBG"></div>
+        <div id="miniPanel_overlay2" onclick="hideAllModals2();" class="TB_overlayBG"></div>
+
+        <div id="printTBCount" style="display:none;"></div>
 
         <div id="searchContent" class="searchContent" style="display:none;">
             <div id="DivprintResult"></div>

@@ -766,10 +766,11 @@
                 + '<div style="font-weight:800;color:#fde68a;margin-bottom:10px;text-align:center;">Nhập số lượng vật phẩm</div>'
                 + '<div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px;">'
                 + '<label for="TxtCount" style="color:#cbd5e1;font-weight:600;">Số lượng (1-' + count + '):</label>'
-                + '<input id="TxtCount" style="width:90px;text-align:center;" value="1" type="text" />'
+                + '<input id="TxtCount" style="width:90px;text-align:center;" value="1" type="text" onkeydown="if(event.keyCode===13){event.preventDefault();call_checkcount(' + count + ', ' + getIDs + ');return false;}" />'
                 + '</div>'
-                + '<div style="text-align:center;">'
+                + '<div style="display:flex;align-items:center;justify-content:center;gap:8px;">'
                 + '<input id="Bt_checkcount" onclick="call_checkcount(' + count + ', ' + getIDs + ');" type="button" value="Xác nhận" />'
+                + '<input onclick="hide_printTBCount();" type="button" value="Đóng (x1)" style="background:rgba(30,41,59,0.85);color:#cbd5e1;border:1px solid rgba(148,163,184,0.3);" />'
                 + '</div></div>';
             $("#printTBCount").html(container);
             show_printTBCount();
