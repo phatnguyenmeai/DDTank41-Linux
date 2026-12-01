@@ -335,6 +335,37 @@
             box-shadow: 0 8px 20px rgba(251, 191, 36, 0.18);
         }
 
+        #list_Items table td.item-disabled,
+        #list_Items table td.item-disabled:hover {
+            border-color: rgba(244, 63, 94, 0.35) !important;
+            background: rgba(15, 23, 42, 0.55) !important;
+            transform: none !important;
+            box-shadow: none !important;
+            cursor: not-allowed !important;
+        }
+
+        .item-disabled-wrap {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        .item-disabled-badge {
+            position: absolute;
+            left: 50%;
+            bottom: 2px;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #fecdd3;
+            background: rgba(159, 18, 57, 0.88);
+            border: 1px solid rgba(251, 113, 133, 0.55);
+            border-radius: 6px;
+            padding: 1px 5px;
+            pointer-events: none;
+        }
+
         /* Quick Actions — Top-Notch Packs */
         .qa-card {
             background: linear-gradient(135deg, rgba(15, 23, 42, 0.85) 0%, rgba(30, 41, 59, 0.55) 100%);

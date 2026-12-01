@@ -5189,9 +5189,9 @@ UPDATE `User_Messages` SET `User_Messages`.`IsExist` = 0 WHERE `ID` IN (SELECT `
 END$$
 
 DROP PROCEDURE IF EXISTS `SP_Mail_Send`$$
-CREATE PROCEDURE `SP_Mail_Send`(INOUT p_ID INT, IN p_SenderID INT, IN p_Sender VARCHAR(100), IN p_ReceiverID INT, IN p_Receiver VARCHAR(100), IN p_Title VARCHAR(1000), IN p_Content VARCHAR(4000), IN p_SendTime DATETIME(3), IN p_IsRead TINYINT(1), IN p_IsDelR TINYINT(1), IN p_IfDelS TINYINT(1), IN p_IsDelete TINYINT(1), IN p_Annex1 VARCHAR(100), IN p_Annex2 VARCHAR(100), IN p_Gold INT, IN p_Money INT, IN p_IsExist TINYINT(1), IN p_Type INT, IN p_Annex1Name VARCHAR(100), IN p_Annex2Name VARCHAR(100), IN p_Annex3 VARCHAR(100), IN p_Annex4 VARCHAR(100), IN p_Annex5 VARCHAR(100), IN p_Annex3Name VARCHAR(100), IN p_Annex4Name VARCHAR(100), IN p_Annex5Name VARCHAR(100), IN p_ValidDate INT, IN p_AnnexRemark VARCHAR(200), IN p_GiftToken INT, OUT p_ReturnValue INT)
+CREATE PROCEDURE `SP_Mail_Send`(INOUT p_ID INT, IN p_SenderID INT, IN p_Sender VARCHAR(100), IN p_ReceiverID INT, IN p_Receiver VARCHAR(100), IN p_Title VARCHAR(1000), IN p_Content VARCHAR(4000), IN p_SendTime DATETIME(3), IN p_IsRead TINYINT(1), IN p_IsDelR TINYINT(1), IN p_IfDelS TINYINT(1), IN p_IsDelete TINYINT(1), IN p_Annex1 VARCHAR(100), IN p_Annex2 VARCHAR(100), IN p_Gold INT, IN p_Money INT, IN p_IsExist TINYINT(1), IN p_Type INT, IN p_Annex1Name VARCHAR(100), IN p_Annex2Name VARCHAR(100), IN p_Annex3 VARCHAR(100), IN p_Annex4 VARCHAR(100), IN p_Annex5 VARCHAR(100), IN p_Annex3Name VARCHAR(100), IN p_Annex4Name VARCHAR(100), IN p_Annex5Name VARCHAR(100), IN p_ValidDate INT, IN p_AnnexRemark VARCHAR(500), IN p_GiftToken INT, OUT p_ReturnValue INT)
 proc: BEGIN
-  DECLARE v_Remark VARCHAR(100) DEFAULT NULL;
+  DECLARE v_Remark VARCHAR(200) DEFAULT NULL;
   SET p_ReturnValue = 0;
   SET v_Remark = CONCAT('Gold:', CAST(p_Gold AS CHAR(20)), ',Money:', CAST(p_Money AS CHAR(20)), ',Annex1:', p_Annex1, ',Annex2:', p_Annex2, ',Annex3:', p_Annex3, ',Annex4:', p_Annex4, ',Annex5:', p_Annex5, ',GiftToken:', CAST(p_GiftToken AS CHAR(20)));
   IF p_Type > 100 THEN

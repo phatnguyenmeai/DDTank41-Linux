@@ -54,9 +54,16 @@ namespace GameAdmin.Web
             {
                 return "Không tìm thấy Item có ID: " + GoodsID;
             }
-            return "<table ><tr>"
+            string disableReason = GetDisableReason(item);
+            string html = "<table ><tr>"
                 + ItemHtml.MidTable(item.Name, item.CategoryID, item.TemplateID, ItemHtml.IconUrl(item).ToLower(), item.Pic)
                 + "</tr></table>";
+            if (disableReason != null)
+            {
+                html += "<div style=\"margin-top:8px;padding:7px 10px;border-radius:9px;background:rgba(244,63,94,.16);border:1px solid rgba(251,113,133,.45);color:#fecdd3;font-size:12px;font-weight:700;\">&#9888; Item bị vô hiệu hóa khi gửi: "
+                    + Encode(disableReason) + "</div>";
+            }
+            return html;
         }
 
         public static string SendMoney(string UserName, int Gold, int Money, int GiftToken)
@@ -130,6 +137,7 @@ namespace GameAdmin.Web
                 int maxCompose = Setting("MAX_COMPOSE", 50);
                 int maxStrengthen = Setting("MAX_STRENGTGTHEN", 15);
                 List<ItemInfo> items = new List<ItemInfo>();
+                List<string> blockedItems = new List<string>();
                 foreach (string itemStr in param.Split('|'))
                 {
                     string[] f = itemStr.Split(',');
@@ -137,10 +145,17 @@ namespace GameAdmin.Web
                     {
                         continue;
                     }
-                    ItemTemplateInfo template = ItemMgr.FindItemTemplate(int.Parse(f[0]));
+                    int templateId = int.Parse(f[0]);
+                    ItemTemplateInfo template = ItemMgr.FindItemTemplate(templateId);
                     if (template == null)
                     {
-                        result = "Template not found!";
+                        blockedItems.Add("#" + templateId + " (không tồn tại trong DB)");
+                        continue;
+                    }
+                    string disableReason = GetDisableReason(template);
+                    if (disableReason != null)
+                    {
+                        blockedItems.Add("#" + templateId + " " + (template.Name ?? "") + " (" + disableReason + ")");
                         continue;
                     }
                     ItemInfo item = ItemInfo.CreateFromTemplate(template, 1, 105);
@@ -154,9 +169,19 @@ namespace GameAdmin.Web
                     item.IsBinds = Convert.ToBoolean(f[8]);
                     items.Add(item);
                 }
+                if (blockedItems.Count > 0)
+                {
+                    return "Không thể gửi vì có vật phẩm bị vô hiệu hóa / lỗi DB:<br />"
+                        + string.Join("<br />", blockedItems.Select(Encode));
+                }
                 if (items.Count > 0)
                 {
-                    WorldEventMgr.SendItemsToMail(items, player.ID, player.NickName, title, content);
+                    bool sent = WorldEventMgr.SendItemsToMail(items, player.ID, player.NickName, title, content);
+                    if (!sent)
+                    {
+                        log.ErrorFormat("SendMail FAILED for {0} ({1}): {2}", player.NickName, player.ID, param);
+                        return "Gửi thư thất bại (lỗi lưu DB — vui lòng kiểm tra admin.log)!";
+                    }
                     log.InfoFormat("SendMail with items to {0} ({1}): {2}", player.NickName, player.ID, param);
                     result = "Gởi thư và Items đính kèm cho <strong>" + Encode(player.NickName) + "</strong>, thành công!";
                 }
@@ -249,7 +274,11 @@ namespace GameAdmin.Web
                     || it.TemplateID.ToString().IndexOf(normKeyword, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
             }
 
-            string countSuffix = " <small style=\"font-size:12px;font-weight:600;color:#94a3b8;\">(" + items.Length + " vật phẩm)</small>";
+            int disabledCount = items.Count(it => GetDisableReason(it) != null);
+            string disabledSuffix = disabledCount > 0
+                ? " <small style=\"font-size:11.5px;font-weight:700;color:#fda4af;\">&middot; " + disabledCount + " item lỗi DB đã tắt</small>"
+                : "";
+            string countSuffix = " <small style=\"font-size:12px;font-weight:600;color:#94a3b8;\">(" + items.Length + " vật phẩm)</small>" + disabledSuffix;
             string gridHtml = items.Length > 0
                 ? "<table>" + IconGrid(items, page_number, 16, 4, item => item.TemplateID + ", " + item.MaxCount) + "</table>"
                 : "<div style=\"padding:64px 16px;text-align:center;color:#94a3b8;font-size:13.5px;\">Không tìm thấy vật phẩm phù hợp với bộ lọc hiện tại.</div>";
@@ -268,6 +297,148 @@ namespace GameAdmin.Web
                     "loading_ItemIcon_Filtered(" + CategoryID + ", newPage, false, " + filterJs + ", " + keywordJs + ");");
             }
             return html;
+        }
+
+        private sealed class ItemIntegritySnapshot
+        {
+            public HashSet<int> AllTemplateIds { get; init; } = new HashSet<int>();
+            public HashSet<int> ValidWeaponIds { get; init; } = new HashSet<int>();
+            public HashSet<int> ValidBoxIds { get; init; } = new HashSet<int>();
+            public HashSet<int> ValidPetTemplateIds { get; init; } = new HashSet<int>();
+            public HashSet<int> ValidCardIds { get; init; } = new HashSet<int>();
+        }
+
+        private static readonly object IntegrityLock = new object();
+        private static volatile ItemIntegritySnapshot _integrity;
+
+        private static ItemIntegritySnapshot GetIntegrity()
+        {
+            ItemIntegritySnapshot snap = _integrity;
+            if (snap != null)
+            {
+                return snap;
+            }
+            lock (IntegrityLock)
+            {
+                if (_integrity != null)
+                {
+                    return _integrity;
+                }
+                HashSet<int> allIds = new HashSet<int>();
+                HashSet<int> cardIds = new HashSet<int>();
+                HashSet<int> validWeaponIds = new HashSet<int>();
+                HashSet<int> validBoxIds = new HashSet<int>();
+                HashSet<int> validPetIds = new HashSet<int>();
+                try
+                {
+                    List<ItemTemplateInfo> templates = GetAllTemplatesSafe();
+                    foreach (ItemTemplateInfo t in templates)
+                    {
+                        if (t == null) continue;
+                        allIds.Add(t.TemplateID);
+                        if (t.CategoryID == 26)
+                        {
+                            cardIds.Add(t.TemplateID);
+                        }
+                    }
+
+                    using ProduceBussiness db = new ProduceBussiness();
+                    BallInfo[] balls = db.GetAllBall() ?? Array.Empty<BallInfo>();
+                    HashSet<int> ballIds = new HashSet<int>(balls.Select(b => b.ID));
+
+                    BallConfigInfo[] ballConfigs = db.GetAllBallConfig() ?? Array.Empty<BallConfigInfo>();
+                    foreach (BallConfigInfo bc in ballConfigs)
+                    {
+                        bool commonOk = bc.Common <= 0 || ballIds.Count == 0 || ballIds.Contains(bc.Common);
+                        bool specialOk = bc.Special <= 0 || ballIds.Count == 0 || ballIds.Contains(bc.Special);
+                        if (commonOk && specialOk)
+                        {
+                            validWeaponIds.Add(bc.TemplateID);
+                        }
+                    }
+
+                    ItemBoxInfo[] boxes = db.GetItemBoxInfos() ?? Array.Empty<ItemBoxInfo>();
+                    foreach (ItemBoxInfo box in boxes)
+                    {
+                        validBoxIds.Add(box.ID);
+                    }
+
+                    PetTemplateInfo[] pets = db.GetAllPetTemplateInfo() ?? Array.Empty<PetTemplateInfo>();
+                    foreach (PetTemplateInfo pet in pets)
+                    {
+                        validPetIds.Add(pet.TemplateID);
+                    }
+                    log.InfoFormat("ItemIntegrity loaded: templates={0}, weapons={1}, boxes={2}, pets={3}, cards={4}",
+                        allIds.Count, validWeaponIds.Count, validBoxIds.Count, validPetIds.Count, cardIds.Count);
+                }
+                catch (Exception ex)
+                {
+                    log.Warn("Failed to load ItemIntegrity snapshot", ex);
+                }
+
+                _integrity = new ItemIntegritySnapshot
+                {
+                    AllTemplateIds = allIds,
+                    ValidWeaponIds = validWeaponIds,
+                    ValidBoxIds = validBoxIds,
+                    ValidPetTemplateIds = validPetIds,
+                    ValidCardIds = cardIds
+                };
+                return _integrity;
+            }
+        }
+
+        private static string GetDisableReason(ItemTemplateInfo item)
+        {
+            if (item == null)
+            {
+                return "Không tồn tại trong DB (Shop_Goods)";
+            }
+            if (item.TemplateID <= 0 || item.TemplateID == 10200)
+            {
+                return "Vật phẩm hệ thống/tiền tệ — không gửi qua ô item";
+            }
+            if (string.IsNullOrWhiteSpace(item.Name))
+            {
+                return "Thiếu tên vật phẩm trong DB";
+            }
+            if (string.IsNullOrWhiteSpace(item.Pic) || item.Pic == "default")
+            {
+                return "Vật phẩm mặc định (Pic=default)";
+            }
+            if (item.MaxCount <= 0)
+            {
+                return "MaxCount không hợp lệ trong DB";
+            }
+
+            ItemIntegritySnapshot integrity = GetIntegrity();
+            if (integrity.AllTemplateIds.Count > 0 && !integrity.AllTemplateIds.Contains(item.TemplateID))
+            {
+                return "Không tồn tại trong ItemMgr (DB)";
+            }
+            if ((item.CategoryID == 7 || item.CategoryID == 27)
+                && integrity.ValidWeaponIds.Count > 0
+                && !integrity.ValidWeaponIds.Contains(item.TemplateID))
+            {
+                return "Thiếu BallConfig trong DB (lỗi khi bắn)";
+            }
+            if (item.CategoryID == 11 && item.Property1 == 6
+                && integrity.ValidBoxIds.Count > 0
+                && !integrity.ValidBoxIds.Contains(item.TemplateID))
+            {
+                return "Thiếu dữ liệu mở rương (Shop_Goods_Box) trong DB";
+            }
+            if (item.CategoryID == 18
+                && (item.Property5 <= 0 || (integrity.ValidCardIds.Count > 0 && !integrity.ValidCardIds.Contains(item.Property5))))
+            {
+                return "Thiếu dữ liệu Thẻ bài (Category 26) trong DB";
+            }
+            if (item.CategoryID == 35
+                && (item.Property5 <= 0 || (integrity.ValidPetTemplateIds.Count > 0 && !integrity.ValidPetTemplateIds.Contains(item.Property5))))
+            {
+                return "Thiếu Pet_Template_Info trong DB";
+            }
+            return null;
         }
 
         private static bool IsDisplayable(ItemTemplateInfo item)
@@ -373,7 +544,7 @@ namespace GameAdmin.Web
             Dictionary<int, ItemTemplateInfo> byId = new Dictionary<int, ItemTemplateInfo>(all.Count);
             foreach (ItemTemplateInfo it in all)
             {
-                if (IsDisplayable(it) && !byId.ContainsKey(it.TemplateID))
+                if (IsDisplayable(it) && GetDisableReason(it) == null && !byId.ContainsKey(it.TemplateID))
                 {
                     byId[it.TemplateID] = it;
                 }
@@ -575,16 +746,21 @@ namespace GameAdmin.Web
                 {
                     ItemTemplateInfo item = items[i];
                     int id = item.TemplateID;
-                    html += "<td class=\"item-tile\"";
-                    if (item.Pic != "default" && id != -300 && id != -200 && id != -100 && id != 10200)
+                    string disableReason = GetDisableReason(item);
+                    if (disableReason == null)
                     {
-                        html += ">";
+                        html += "<td class=\"item-tile\">";
                         html += ItemHtml.IconBox(ItemHtml.Icon(ItemHtml.IconUrl(item), "class=\"personPopupTrigger\" onclick=\"call_addItems("
                             + clickArgs(item) + ");\" alt=\"" + id + ",ItemsInfo,popup\"", "cursor: pointer; "));
                     }
                     else
                     {
-                        html += ">" + ItemHtml.IconBox(ItemHtml.Icon(ItemHtml.IconUrl(item), "alt=\"\""));
+                        string tip = Encode("Đã tắt (lỗi DB): " + disableReason + " [ID: " + id + "]");
+                        html += "<td class=\"item-tile item-disabled\" title=\"" + tip + "\">";
+                        html += "<div class=\"item-disabled-wrap\">"
+                            + ItemHtml.IconBox(ItemHtml.Icon(ItemHtml.IconUrl(item), "class=\"personPopupTrigger\" alt=\"" + id + ",ItemsInfo,popup\"", "opacity: 0.35; filter: grayscale(85%); cursor: not-allowed; "))
+                            + "<span class=\"item-disabled-badge\" title=\"" + tip + "\">&#9888; Lỗi DB</span>"
+                            + "</div>";
                     }
                     html += "</td>";
                 }

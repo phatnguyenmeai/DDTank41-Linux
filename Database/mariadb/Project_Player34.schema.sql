@@ -1301,7 +1301,7 @@ CREATE TABLE `User_Messages` (
   `Annex3Name` VARCHAR(50) NULL,
   `Annex4Name` VARCHAR(50) NULL,
   `Annex5Name` VARCHAR(50) NULL,
-  `AnnexRemark` VARCHAR(200) NULL,
+  `AnnexRemark` VARCHAR(500) NULL,
   `GiftToken` INT NOT NULL DEFAULT 0,
   PRIMARY KEY (`ID`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_as_ci;

@@ -125,7 +125,8 @@ namespace Bussiness.Managers
 				}
 				mail.AnnexRemark = builder.ToString();
 				mail.Content = mail.Content ?? builder2.ToString();
-				flag = bussiness.SendMail(mail);
+				bool batchSent = bussiness.SendMail(mail);
+				flag = (i == 0) ? batchSent : (flag && batchSent);
 			}
 			return flag;
         }
