@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Configuration;
+using System.Linq;
 using System.Net;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Bussiness;
 using Bussiness.CenterService;
 using Bussiness.Managers;
 using Bussiness.Protocol;
 using Game.Base.Config;
 using log4net;
+using Newtonsoft.Json;
 using SqlDataProvider.Data;
 
 namespace GameAdmin.Web
@@ -166,18 +169,346 @@ namespace GameAdmin.Web
             }
         }
 
+        public const int TopNotchCategoryID = -1;
+
+        private static readonly HashSet<int> CorePropP10Ids = new HashSet<int>
+        {
+            11560, // Châu báu chúc phúc công kích
+            11561, // Châu báu chúc phúc phòng ngự
+            11562, // Châu báu chúc phúc thuộc tính
+            11569, // Thẻ Biến Tính
+            11570, // Phiếu tạo mới thú cưng
+            11576, // Chúc phúc cổ xưa
+            201567 // Đá Manh Hóa
+        };
+
+        private static readonly int[] TopNotchUpgradeIds =
+        {
+            11035, 11036, 11026, 11027, 11034, // Mũi khoan cấp 1..5
+            11024, 11025,                       // Đá cường hóa 5, 6
+            11028, 11020,                       // Bùa may mắn 100%, Bùa ma thuật
+            11030, 11031, 11032, 11033,         // Đá hợp thành 5 (Chu Tước, Huyền Vũ, Thanh Long, Bạch Hổ)
+            11150, 11154,                       // Đá tăng bậc, Đá tăng cấp Lv3
+            11185, 11188,                       // Bùa Tăng Sao, Đá Tăng Sao Lv3
+            11560, 11561, 11562,                // Châu báu chúc phúc Công/Thủ/Thuộc tính
+            11689, 100100, 11160, 201567,       // Nguồn sức mạnh, Chiến hồn đơn, Đá tím, Đá Manh Hóa
+            12207, 11905, 11992, 11100,         // Hồ Lô-Truyền Thuyết, Nước KN 5, Thẻ VIP, Loa lớn thế giới
+            334103                              // Thức Ăn (Cao)
+        };
+
+        private static readonly Regex FragmentNameRegex = new Regex(
+            @"mảnh|manh|fragment|công thức|cong thuc",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex EventBoxRegex = new Regex(
+            @"giáng sinh|noel|natal|trung thu|tết|\btet\b|lì xì|li xi|halloween|bí ngô|bí đỏ|valentine|tình yêu|phục sinh|quốc khánh|thần tài|closeup|gà vàng|gà hành|sinh nhật|thiếu nhi|tân xuân|cây xanh|ném tuyết|tuần lộc|sự kiện|event|hoạt động|đổi thưởng|nhiệm vụ",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex LowerStarPetRegex = new Regex(
+            @"(\b[1-4]\s*sao\b|\s+[1-4]$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         public static string Load_ItemIcon(int CategoryID, int page_number, bool show_smartpaginator)
         {
-            using ProduceBussiness business = new ProduceBussiness();
-            ItemTemplateInfo[] items = business.GetSingleCategory(CategoryID);
-            string html = "<div style=\"font-size: 18px; font-weight: bold; color: #003366; margin: 3px 3px 3px 3px; height: 25px;\">List Item</div><div style=\"min-height: 407px; width: 100%\"><table>"
-                + IconGrid(items, page_number, 16, 4, item => item.TemplateID + ", " + item.MaxCount)
-                + "</table></div><span style=\"font-size:12px; color:#FF0000\">Tips: Click vào Items bạn cần, chương trình sẻ tự động thêm Item vào Item đính kèm.</span>";
-            if (show_smartpaginator)
+            return Load_ItemIcon_Filtered(CategoryID, page_number, show_smartpaginator, "all", "");
+        }
+
+        public static string Load_ItemIcon_Filtered(int CategoryID, int page_number, bool show_smartpaginator, string filter, string keyword)
+        {
+            string normFilter = string.IsNullOrWhiteSpace(filter) ? "all" : filter.Trim().ToLowerInvariant();
+            string normKeyword = (keyword ?? "").Trim();
+
+            ItemTemplateInfo[] items;
+            string heading;
+
+            if (CategoryID == TopNotchCategoryID)
             {
-                html += Paginator(items.Length, 4, 16, "loading_ItemIcon(" + CategoryID + ", newPage, false);");
+                items = GetTopNotchItems(normFilter);
+                heading = "★ Top-Notch — " + TopNotchFilterLabel(normFilter);
+            }
+            else
+            {
+                using ProduceBussiness business = new ProduceBussiness();
+                items = business.GetSingleCategory(CategoryID);
+
+                if (CategoryID == 11 && normFilter != "all")
+                {
+                    items = items.Where(it => IsDisplayable(it) && MatchesPropFilter(it, normFilter)).ToArray();
+                    heading = "Đạo cụ hỗ trợ — " + PropFilterLabel(normFilter);
+                }
+                else
+                {
+                    heading = "List Item";
+                }
+            }
+
+            if (normKeyword.Length > 0)
+            {
+                items = items.Where(it =>
+                    (it.Name != null && it.Name.IndexOf(normKeyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                    || it.TemplateID.ToString().IndexOf(normKeyword, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+            }
+
+            string countSuffix = " <small style=\"font-size:12px;font-weight:600;color:#94a3b8;\">(" + items.Length + " vật phẩm)</small>";
+            string gridHtml = items.Length > 0
+                ? "<table>" + IconGrid(items, page_number, 16, 4, item => item.TemplateID + ", " + item.MaxCount) + "</table>"
+                : "<div style=\"padding:64px 16px;text-align:center;color:#94a3b8;font-size:13.5px;\">Không tìm thấy vật phẩm phù hợp với bộ lọc hiện tại.</div>";
+
+            string html = "<div style=\"font-size: 18px; font-weight: bold; color: #003366; margin: 3px 3px 3px 3px; height: 25px;\">"
+                + Encode(heading) + countSuffix
+                + "</div><div style=\"min-height: 407px; width: 100%\">"
+                + gridHtml
+                + "</div><span style=\"font-size:12px; color:#FF0000\">Tips: Click vào Items bạn cần, chương trình sẽ tự động thêm Item vào ô đính kèm.</span>";
+
+            if (show_smartpaginator && items.Length > 0)
+            {
+                string filterJs = JsonConvert.SerializeObject(normFilter);
+                string keywordJs = JsonConvert.SerializeObject(normKeyword);
+                html += Paginator(items.Length, 4, 16,
+                    "loading_ItemIcon_Filtered(" + CategoryID + ", newPage, false, " + filterJs + ", " + keywordJs + ");");
             }
             return html;
+        }
+
+        private static bool IsDisplayable(ItemTemplateInfo item)
+        {
+            return item != null
+                && !string.IsNullOrEmpty(item.Pic)
+                && item.Pic != "default"
+                && item.TemplateID > 0
+                && item.TemplateID != 10200;
+        }
+
+        private static int TotalStats(ItemTemplateInfo item)
+        {
+            return item.Attack + item.Defence + item.Agility + item.Luck;
+        }
+
+        private static string ClassifyPropItem(ItemTemplateInfo item)
+        {
+            int tid = item.TemplateID;
+            int p1 = item.Property1;
+            string name = item.Name ?? "";
+            string desc = item.Description ?? "";
+
+            if (p1 == 31 || (tid >= 311000 && tid <= 313999))
+            {
+                return "beads";
+            }
+            if (p1 == 10)
+            {
+                if (CorePropP10Ids.Contains(tid))
+                {
+                    return "core";
+                }
+                if (FragmentNameRegex.IsMatch(name))
+                {
+                    return "fragment";
+                }
+                return "event";
+            }
+            if (p1 == 6)
+            {
+                if ((tid >= 130000 && tid <= 209999) || EventBoxRegex.IsMatch(name + " " + desc))
+                {
+                    return "event";
+                }
+                return "box";
+            }
+            return "core";
+        }
+
+        private static bool MatchesPropFilter(ItemTemplateInfo item, string filter)
+        {
+            string kind = ClassifyPropItem(item);
+            return filter switch
+            {
+                "event" => kind == "event",
+                "no_event" => kind != "event",
+                "core" => kind == "core",
+                "beads" => kind == "beads",
+                "fragment" => kind == "fragment",
+                "box" => kind == "box",
+                _ => true
+            };
+        }
+
+        private static string PropFilterLabel(string filter) => filter switch
+        {
+            "event" => "Đạo cụ Event",
+            "no_event" => "Ẩn đạo cụ Event",
+            "core" => "Cường hóa & Hỗ trợ",
+            "beads" => "Châu báu",
+            "fragment" => "Mảnh ghép",
+            "box" => "Túi quà & Rương",
+            _ => "Tất cả"
+        };
+
+        private static string TopNotchFilterLabel(string filter) => filter switch
+        {
+            "weapons" => "Vũ khí Legend & Thần Khí",
+            "armor" => "Nón, Áo, Kính & Set Top",
+            "jewelry" => "Trang sức, Cánh & Huy hiệu",
+            "offhand" => "Vũ khí phụ Top",
+            "beads" => "S-Châu báu Lv5",
+            "upgrade" => "Mũi khoan, Đá & Nâng cấp",
+            "pets" => "Pet 5 Sao & Trang bị Pet",
+            _ => "Tất cả vật phẩm Top-Notch"
+        };
+
+        private static List<ItemTemplateInfo> GetAllTemplatesSafe()
+        {
+            List<ItemTemplateInfo> all = ItemMgr.GetAllTemplates();
+            if (all != null && all.Count > 0)
+            {
+                return all;
+            }
+            using ProduceBussiness business = new ProduceBussiness();
+            return new List<ItemTemplateInfo>(business.GetAllGoods());
+        }
+
+        private static ItemTemplateInfo[] GetTopNotchItems(string group)
+        {
+            List<ItemTemplateInfo> all = GetAllTemplatesSafe();
+            Dictionary<int, ItemTemplateInfo> byId = new Dictionary<int, ItemTemplateInfo>(all.Count);
+            foreach (ItemTemplateInfo it in all)
+            {
+                if (IsDisplayable(it) && !byId.ContainsKey(it.TemplateID))
+                {
+                    byId[it.TemplateID] = it;
+                }
+            }
+
+            List<ItemTemplateInfo> result = new List<ItemTemplateInfo>();
+            HashSet<int> seen = new HashSet<int>();
+            void AddRange(IEnumerable<ItemTemplateInfo> list)
+            {
+                foreach (ItemTemplateInfo it in list)
+                {
+                    if (it != null && seen.Add(it.TemplateID))
+                    {
+                        result.Add(it);
+                    }
+                }
+            }
+
+            bool allGroups = group == "all";
+
+            if (allGroups || group == "weapons")
+            {
+                // Deduplicate multi-stage weapon templates (e.g. 7196..71964) by name, keeping the highest tier
+                IEnumerable<ItemTemplateInfo> topW7 = byId.Values
+                    .Where(it => it.CategoryID == 7 && it.Quality >= 5 && it.Property7 >= 275)
+                    .GroupBy(it => (it.Name ?? "").Trim().ToLowerInvariant())
+                    .Select(g => g.OrderByDescending(x => x.Property7)
+                                  .ThenByDescending(TotalStats)
+                                  .ThenByDescending(x => x.TemplateID)
+                                  .First())
+                    .OrderByDescending(x => x.Property7)
+                    .ThenByDescending(TotalStats);
+                AddRange(topW7);
+
+                IEnumerable<ItemTemplateInfo> topW27 = byId.Values
+                    .Where(it => it.CategoryID == 27 && it.Quality >= 5 && it.Property7 >= 267)
+                    .GroupBy(it => (it.Name ?? "").Trim().ToLowerInvariant())
+                    .Select(g => g.OrderByDescending(x => x.Property7)
+                                  .ThenByDescending(TotalStats)
+                                  .ThenByDescending(x => x.TemplateID)
+                                  .First())
+                    .OrderByDescending(x => x.Property7)
+                    .ThenByDescending(TotalStats);
+                AddRange(topW27);
+            }
+
+            if (allGroups || group == "armor")
+            {
+                AddRange(byId.Values
+                    .Where(it => it.CategoryID == 1 && it.Quality >= 4 && it.Property7 >= 60 && TotalStats(it) >= 42)
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+                AddRange(byId.Values
+                    .Where(it => it.CategoryID == 5 && it.Quality >= 4 && it.Property7 >= 60 && TotalStats(it) >= 42)
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+                AddRange(byId.Values
+                    .Where(it => it.CategoryID == 2 && it.Quality >= 4 && TotalStats(it) >= 60)
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+                AddRange(byId.Values
+                    .Where(it => it.CategoryID == 13 && it.Quality >= 4 && TotalStats(it) >= 100)
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+            }
+
+            if (allGroups || group == "jewelry")
+            {
+                AddRange(byId.Values
+                    .Where(it => (it.CategoryID == 8 && it.Quality >= 6 && TotalStats(it) >= 2000)
+                              || (it.CategoryID == 28 && TotalStats(it) >= 600))
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+                AddRange(byId.Values
+                    .Where(it => (it.CategoryID == 9 && it.Quality >= 6 && TotalStats(it) >= 2500)
+                              || (it.CategoryID == 29 && TotalStats(it) >= 600))
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+                AddRange(byId.Values
+                    .Where(it => it.CategoryID == 14 && (it.Quality >= 5 || TotalStats(it) >= 100))
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+                AddRange(byId.Values
+                    .Where(it => it.CategoryID == 15 && TotalStats(it) >= 180)
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+                AddRange(byId.Values
+                    .Where(it => it.CategoryID == 40 && it.Quality >= 5 && TotalStats(it) >= 240)
+                    .OrderByDescending(TotalStats).ThenByDescending(x => x.TemplateID));
+            }
+
+            if (allGroups || group == "offhand")
+            {
+                AddRange(byId.Values
+                    .Where(it => (it.CategoryID == 17 || it.CategoryID == 31) && it.Quality >= 5 && (it.Property7 >= 700 || TotalStats(it) >= 160))
+                    .OrderByDescending(x => x.CategoryID == 17 ? 1 : 0)
+                    .ThenByDescending(TotalStats)
+                    .ThenByDescending(x => x.Property7));
+            }
+
+            if (allGroups || group == "beads")
+            {
+                IEnumerable<ItemTemplateInfo> sBeads5 = byId.Values
+                    .Where(it => it.CategoryID == 11
+                              && it.Property1 == 31
+                              && it.Quality >= 5
+                              && it.Name != null
+                              && it.Name.TrimStart().StartsWith("S", StringComparison.OrdinalIgnoreCase)
+                              && it.Name.IndexOf("Lv5", StringComparison.OrdinalIgnoreCase) >= 0)
+                    .OrderBy(it => it.TemplateID == 313511 ? 0 : it.TemplateID == 313512 ? 1 : it.Property2 == 3 ? 2 : it.Property2 == 1 ? 3 : 4)
+                    .ThenBy(it => it.TemplateID);
+                AddRange(sBeads5);
+            }
+
+            if (allGroups || group == "upgrade")
+            {
+                foreach (int id in TopNotchUpgradeIds)
+                {
+                    if (byId.TryGetValue(id, out ItemTemplateInfo item))
+                    {
+                        AddRange(new[] { item });
+                    }
+                }
+            }
+
+            if (allGroups || group == "pets")
+            {
+                IEnumerable<ItemTemplateInfo> topPets = byId.Values
+                    .Where(it => it.CategoryID == 35
+                              && it.TemplateID >= 35140401
+                              && !LowerStarPetRegex.IsMatch((it.Name ?? "").Trim()))
+                    .GroupBy(it => (it.Name ?? "").Trim().ToLowerInvariant())
+                    .Select(g => g.OrderByDescending(x => x.TemplateID).First())
+                    .OrderByDescending(x => x.TemplateID);
+                AddRange(topPets);
+
+                AddRange(byId.Values
+                    .Where(it => (it.CategoryID == 50 || it.CategoryID == 51 || it.CategoryID == 52) && it.Quality >= 6)
+                    .OrderBy(it => it.CategoryID)
+                    .ThenByDescending(x => x.TemplateID));
+            }
+
+            return result.ToArray();
         }
 
         public static string Load_ItemIcon2(int Slot, int page_number, bool show_smartpaginator)

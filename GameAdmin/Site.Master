@@ -15,7 +15,7 @@
     <link href="~/Styles/thickbox.css" rel="stylesheet" type="text/css" />
     <link href="~/Styles/popup.css" rel="stylesheet" type="text/css" />
     <link href="~/Scripts/scroll/css/website.css" rel="stylesheet" type="text/css" />
-    <link href="~/Styles/Site.css?v=2" rel="stylesheet" type="text/css" />
+    <link href="~/Styles/Site.css?v=3" rel="stylesheet" type="text/css" />
     <script src="../Scripts/jquery-1.7.min.js" type="text/javascript"></script>
     <script src="../Scripts/thickbox.js" type="text/javascript"></script>
     <script src="../Scripts/smartpaginator.js?v=2" type="text/javascript"></script>
@@ -25,11 +25,12 @@
     <script src="../Scripts/scroll/js/jquery.tinyscrollbar.js" type="text/javascript"></script>
     <script type="text/javascript">
         var loadingIMG = '<img src="../Images/uber-loading.gif" alt="Loading" />';
+        window.hideItemPopup = function () { };
 
         $(function () {
-            var hideDelay = 400;
-            var currentID;
-            var hideTimer = null;
+            var activeTrigger = null;
+            var activeReq = null;
+            var reqSeq = 0;
 
             // Highlight active navigation link
             var path = (window.location.pathname || '').toLowerCase();
@@ -51,67 +52,116 @@
 
             $('body').append(container);
 
-            var popupAnchor = { left: 0, top: 0 };
-            function placePopup() {
-                var win = $(window);
-                var w = container.outerWidth(), h = container.outerHeight();
-                var minLeft = win.scrollLeft(), minTop = win.scrollTop();
-                var left = popupAnchor.left + 37, top = popupAnchor.top + 47;
-                if (left + w > minLeft + win.width()) {
-                    left = Math.max(minLeft, popupAnchor.left - w - 5);
+            function hidePopup() {
+                reqSeq++;
+                activeTrigger = null;
+                if (activeReq) {
+                    try { activeReq.abort(); } catch (e) { }
+                    activeReq = null;
                 }
-                if (top + h > minTop + win.height()) {
-                    top = Math.max(minTop, popupAnchor.top - h - 5);
+                container.hide();
+            }
+            window.hideItemPopup = hidePopup;
+
+            function placePopup() {
+                if (!activeTrigger || !document.body.contains(activeTrigger)) {
+                    hidePopup();
+                    return;
+                }
+                var $t = $(activeTrigger);
+                var off = $t.offset();
+                if (!off) {
+                    hidePopup();
+                    return;
+                }
+                var win = $(window);
+                var tw = $t.outerWidth() || 48;
+                var w = container.outerWidth() || 220;
+                var h = container.outerHeight() || 140;
+                var minLeft = win.scrollLeft() + 8;
+                var minTop = win.scrollTop() + 8;
+                var maxLeft = win.scrollLeft() + win.width() - w - 8;
+                var maxTop = win.scrollTop() + win.height() - h - 8;
+
+                var left = off.left + tw + 12;
+                if (left > maxLeft) {
+                    left = off.left - w - 12;
+                }
+                if (left < minLeft) {
+                    left = Math.max(minLeft, Math.min(off.left + 12, maxLeft));
+                }
+                var top = off.top - 4;
+                if (top > maxTop) {
+                    top = Math.max(minTop, maxTop);
+                }
+                if (top < minTop) {
+                    top = minTop;
                 }
                 container.css({ left: left + 'px', top: top + 'px' });
             }
 
-            $('.personPopupTrigger').live('mouseover', function () {
+            $(document).on('mouseenter', '.personPopupTrigger', function () {
                 var alt = $(this).attr('alt');
                 if (!alt) return;
                 var settings = alt.split(',');
                 var pageID = settings[0];
-                currentID = settings[1];
-                popupType = settings[2];
-                if (!currentID) return;
+                var currentID = settings[1];
+                var popupType = settings[2];
+                if (!currentID || !popupType) return;
 
-                if (hideTimer) clearTimeout(hideTimer);
+                if (activeReq) {
+                    try { activeReq.abort(); } catch (e) { }
+                    activeReq = null;
+                }
+                activeTrigger = this;
+                var mySeq = ++reqSeq;
 
-                popupAnchor = $(this).offset();
                 $('#personPopupContent').html('<img src="../Images/uber-loading.gif"/>');
+                container.show();
+                placePopup();
 
-                $.ajax({
+                activeReq = $.ajax({
                     type: 'GET',
                     url: popupType + '.aspx',
-                    data: 'IDs=' + pageID + '&keys=' + currentID,
+                    data: 'IDs=' + encodeURIComponent(pageID) + '&keys=' + encodeURIComponent(currentID),
                     success: function (data) {
+                        if (mySeq !== reqSeq || !activeTrigger || !document.body.contains(activeTrigger)) {
+                            return;
+                        }
                         $('#personPopupContent').html(data);
                         placePopup();
-                        $('#personPopupContent img').load(placePopup);
+                        $('#personPopupContent img').load(function () {
+                            if (mySeq === reqSeq && activeTrigger) {
+                                placePopup();
+                            }
+                        });
                     }
                 });
-
-                container.css('display', 'block');
-                placePopup();
             });
 
-            $('.personPopupTrigger').live('mouseout', function () {
-                if (hideTimer) clearTimeout(hideTimer);
-                hideTimer = setTimeout(function () {
-                    container.css('display', 'none');
-                }, hideDelay);
+            $(document).on('mouseleave mousedown click', '.personPopupTrigger', function () {
+                hidePopup();
             });
 
-            $('#personPopupContainer').mouseover(function () {
-                if (hideTimer) clearTimeout(hideTimer);
+            // Defensive guard: if DOM changes / modal covers trigger / mouse leaves window, always hide immediately
+            $(document).on('mousemove', function (e) {
+                if (!activeTrigger) return;
+                if (!document.body.contains(activeTrigger)) {
+                    hidePopup();
+                    return;
+                }
+                var rect = activeTrigger.getBoundingClientRect();
+                if (rect.width === 0 && rect.height === 0) {
+                    hidePopup();
+                    return;
+                }
+                if (e.clientX < rect.left - 2 || e.clientX > rect.right + 2 || e.clientY < rect.top - 2 || e.clientY > rect.bottom + 2) {
+                    hidePopup();
+                }
             });
 
-            $('#personPopupContainer').mouseout(function () {
-                if (hideTimer) clearTimeout(hideTimer);
-                hideTimer = setTimeout(function () {
-                    container.css('display', 'none');
-                }, hideDelay);
-            });
+            $(document).on('mouseleave', hidePopup);
+            $(window).on('scroll blur resize', hidePopup);
         });
 
         function call_SearchItems() {
@@ -162,6 +212,7 @@
     <form runat="server" id="mainForm">
         <script type="text/javascript">
             function show_printTBCount() {
+                window.hideItemPopup();
                 $("#miniPanel_overlay2").css({ display: "block" });
                 $("#printTBCount").css({ display: "block" });
             }
@@ -170,6 +221,7 @@
                 $("#printTBCount").css({ display: "none" });
             }
             function tb_showDivprintResult() {
+                window.hideItemPopup();
                 $("#miniPanel_overlay").css({ display: "block" });
                 $("#searchContent").css({ display: "block" });
             }
@@ -181,19 +233,37 @@
                 $("#searchPanel").css({ display: "block" });
             }
             function del_ItemsAtt(slotIDs) {
+                window.hideItemPopup();
                 var HiddenItem = $("#HiddenItem" + slotIDs);
                 var msgbox = $("#td_item" + slotIDs);
                 msgbox.html('<span class="slot-empty">Trống #' + slotIDs + '</span>');
                 HiddenItem.val("");
             }
             function loading_ItemIcon(CategoryID, page_number, show_smartpaginator) {
+                if (typeof window.onCatalogCategorySelected === "function") {
+                    window.onCatalogCategorySelected(CategoryID, page_number, show_smartpaginator);
+                    return;
+                }
+                loading_ItemIcon_Filtered(CategoryID, page_number, show_smartpaginator, "all", "");
+            }
+            function loading_ItemIcon_Filtered(CategoryID, page_number, show_smartpaginator, filter, keyword) {
+                window.hideItemPopup();
                 var msgbox = $("#list_Items");
                 msgbox.html('<div class="grid-loading"><img src="../Images/uber-loading.gif"/><span>Đang tải danh sách vật phẩm...</span></div>');
+                if (show_smartpaginator) {
+                    $("#show_smartpaginator").empty();
+                }
                 var $j = jQuery;
                 $j.ajax({
                     type: "POST",
-                    url: "mainRequest.ashx/Load_ItemIcon",
-                    data: "{CategoryID:" + CategoryID + ", page_number:" + page_number + ", show_smartpaginator:" + show_smartpaginator + "}",
+                    url: "mainRequest.ashx/Load_ItemIcon_Filtered",
+                    data: JSON.stringify({
+                        CategoryID: CategoryID,
+                        page_number: page_number,
+                        show_smartpaginator: !!show_smartpaginator,
+                        filter: filter || "all",
+                        keyword: keyword || ""
+                    }),
                     contentType: "application/json; charset=utf-8",
                     dataType: "json",
                     success: function (message) {
@@ -205,6 +275,7 @@
                 });
             }
             function loading_ItemIcon2(Slot, page_number, show_smartpaginator) {
+                window.hideItemPopup();
                 var msgbox = $("#list_Items");
                 msgbox.html('<div class="grid-loading"><img src="../Images/uber-loading.gif"/></div>');
                 var $j = jQuery;
@@ -223,6 +294,7 @@
                 });
             }
             function show_customitem() {
+                window.hideItemPopup();
                 $("#miniPanel_overlay2").css({ display: "block" });
                 $("#custom_ItemsContent").css({ display: "block" });
             }
@@ -231,6 +303,7 @@
                 $("#custom_ItemsContent").css({ display: "none" });
             }
             function show_customDl() {
+                window.hideItemPopup();
                 $("#miniPanel_overlay2").css({ display: "block" });
                 $("#miniPanelContent1").css({ display: "block" });
             }

@@ -501,11 +501,102 @@
             transform: translateX(2px);
         }
 
+        #NavigationMenu2 ul.level1 li:first-child a {
+            border-color: rgba(251, 191, 36, 0.45) !important;
+            color: #fde68a !important;
+            background: rgba(251, 191, 36, 0.1) !important;
+            font-weight: 800 !important;
+        }
+
         #NavigationMenu2 ul.level1 li a.cat-active {
             background: linear-gradient(135deg, #fde68a 0%, #f59e0b 100%) !important;
             border-color: transparent !important;
             color: #1c1000 !important;
             font-weight: 800 !important;
+        }
+
+        /* Catalog Filter Bar (Top-Notch sub-filters, Đạo cụ Event filters, Name/ID search) */
+        .catalog-toolbar {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .catalog-search-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .catalog-search-row input[type="text"] {
+            flex: 1;
+            height: 34px;
+            font-size: 12.5px;
+            padding: 0 11px;
+        }
+
+        .btn-filter-clear {
+            height: 34px;
+            padding: 0 11px;
+            border-radius: 9px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(30, 41, 59, 0.75);
+            color: #cbd5e1;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.16s ease;
+        }
+
+        .btn-filter-clear:hover {
+            border-color: rgba(251, 191, 36, 0.55);
+            color: #fde68a;
+        }
+
+        .filter-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .filter-pill {
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            background: rgba(15, 23, 42, 0.78);
+            color: #cbd5e1;
+            font-family: inherit;
+            font-size: 11.5px;
+            font-weight: 700;
+            padding: 5px 10px;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: all 0.16s ease;
+            white-space: nowrap;
+        }
+
+        .filter-pill:hover {
+            border-color: rgba(251, 191, 36, 0.55);
+            color: #fff;
+            background: rgba(251, 191, 36, 0.14);
+        }
+
+        .filter-pill.active {
+            background: linear-gradient(135deg, #fde68a 0%, #f59e0b 100%);
+            border-color: transparent;
+            color: #1c1000;
+            box-shadow: 0 4px 12px rgba(245, 158, 11, 0.32);
+        }
+
+        .filter-pill.pill-event {
+            border-color: rgba(244, 114, 182, 0.4);
+            color: #fbcfe8;
+        }
+
+        .filter-pill.pill-event.active {
+            background: linear-gradient(135deg, #f9a8d4 0%, #ec4899 100%);
+            color: #2b0718;
+            box-shadow: 0 4px 12px rgba(236, 72, 153, 0.35);
         }
 
         #show_smartpaginator {
@@ -1035,6 +1126,77 @@
             $("#TxtUserMoney").val(name);
         }
 
+        var CATALOG_FILTERS = {
+            "-1": [
+                { key: "all", label: "★ Tất cả Top-Notch" },
+                { key: "weapons", label: "⚔ Vũ khí" },
+                { key: "armor", label: "👑 Nón / Áo / Set" },
+                { key: "jewelry", label: "💍 Trang sức & Cánh" },
+                { key: "offhand", label: "🛡 Vũ khí phụ" },
+                { key: "beads", label: "🔮 S-Châu báu Lv5" },
+                { key: "upgrade", label: "💎 Đá & Mũi khoan" },
+                { key: "pets", label: "🐉 Pet & Đồ Pet" }
+            ],
+            "11": [
+                { key: "all", label: "Tất cả đạo cụ" },
+                { key: "event", label: "🎉 Đạo cụ Event", cls: "pill-event" },
+                { key: "no_event", label: "🚫 Ẩn đạo cụ Event" },
+                { key: "core", label: "⚡ Cường hóa & Hỗ trợ" },
+                { key: "beads", label: "🔮 Châu báu" },
+                { key: "fragment", label: "🧩 Mảnh ghép" },
+                { key: "box", label: "🎁 Túi quà / Rương" }
+            ]
+        };
+
+        var catalogState = { categoryId: -1, filter: "all", keyword: "" };
+        var catalogSearchTimer = null;
+
+        function renderCatalogFilterPills() {
+            var $pills = $("#catalogFilterPills");
+            var list = CATALOG_FILTERS[String(catalogState.categoryId)];
+            if (!list || !list.length) {
+                $pills.empty().hide();
+                return;
+            }
+            var html = "";
+            for (var i = 0; i < list.length; i++) {
+                var f = list[i];
+                var cls = "filter-pill" + (f.cls ? " " + f.cls : "") + (catalogState.filter === f.key ? " active" : "");
+                html += '<button type="button" class="' + cls + '" onclick="selectCatalogFilter(\'' + f.key + '\')">' + f.label + '</button>';
+            }
+            $pills.html(html).show();
+        }
+
+        window.onCatalogCategorySelected = function (categoryId, pageNumber, showPaginator) {
+            if (catalogState.categoryId !== categoryId) {
+                catalogState.categoryId = categoryId;
+                catalogState.filter = "all";
+                catalogState.keyword = "";
+                $("#txtCatalogFilter").val("");
+            }
+            renderCatalogFilterPills();
+            loading_ItemIcon_Filtered(catalogState.categoryId, pageNumber || 1, showPaginator !== false, catalogState.filter, catalogState.keyword);
+        };
+
+        function selectCatalogFilter(filterKey) {
+            catalogState.filter = filterKey || "all";
+            renderCatalogFilterPills();
+            loading_ItemIcon_Filtered(catalogState.categoryId, 1, true, catalogState.filter, catalogState.keyword);
+        }
+
+        function applyCatalogSearch() {
+            catalogState.keyword = $.trim($("#txtCatalogFilter").val());
+            loading_ItemIcon_Filtered(catalogState.categoryId, 1, true, catalogState.filter, catalogState.keyword);
+        }
+
+        function clearCatalogSearch() {
+            $("#txtCatalogFilter").val("");
+            if (catalogState.keyword !== "") {
+                catalogState.keyword = "";
+                loading_ItemIcon_Filtered(catalogState.categoryId, 1, true, catalogState.filter, "");
+            }
+        }
+
         $(function () {
             var name = null;
             try { name = localStorage.getItem("GameAdmin.receiver"); } catch (e) { }
@@ -1043,13 +1205,28 @@
                 $("#TxtUserMoney").val(name);
             }
             // Highlight selected category in sidebar
-            $("#NavigationMenu2 a").live("click", function () {
+            $(document).on("click", "#NavigationMenu2 a", function () {
                 $("#NavigationMenu2 a").removeClass("cat-active");
                 $(this).addClass("cat-active");
             });
             $("#NavigationMenu2 a").first().addClass("cat-active");
             $("#inputTemplateID").keypress(function (e) {
                 if (e.keyCode == 13) { validate(); return false; }
+            });
+            $("#txtCatalogFilter").on("keydown", function (e) {
+                if (e.keyCode === 13) {
+                    e.preventDefault();
+                    if (catalogSearchTimer) clearTimeout(catalogSearchTimer);
+                    applyCatalogSearch();
+                    return false;
+                }
+            }).on("keyup", function (e) {
+                if (e.keyCode === 13) return;
+                if (catalogSearchTimer) clearTimeout(catalogSearchTimer);
+                catalogSearchTimer = setTimeout(applyCatalogSearch, 260);
+            });
+            $("#list_Items").on("scroll", function () {
+                if (window.hideItemPopup) window.hideItemPopup();
             });
         });
     </script>
@@ -1220,6 +1397,13 @@
                     </div>
                     <div class="catalog-body">
                         <div>
+                            <div class="catalog-toolbar">
+                                <div class="catalog-search-row">
+                                    <input id="txtCatalogFilter" type="text" placeholder="Lọc nhanh theo tên hoặc ID trong mục hiện tại..." />
+                                    <button type="button" class="btn-filter-clear" onclick="clearCatalogSearch();" title="Xóa từ khóa lọc">Xóa</button>
+                                </div>
+                                <div id="catalogFilterPills" class="filter-pills" style="display:none;"></div>
+                            </div>
                             <div id="list_Items"></div>
                             <div id="show_smartpaginator"></div>
                         </div>
@@ -1273,6 +1457,6 @@
     </div>
 
     <script type="text/javascript">
-        loading_ItemIcon(1, 1, true);
+        loading_ItemIcon(-1, 1, true);
     </script>
 </asp:Content>

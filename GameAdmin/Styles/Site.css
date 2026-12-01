@@ -547,6 +547,8 @@ button.adm-btn:hover {
 /* Hover Tooltip (popup.aspx / popupInfo.aspx) */
 #personPopupContainer {
     z-index: 2000 !important;
+    pointer-events: none !important;
+    user-select: none;
 }
 
 .personPopupPopup td {
@@ -554,10 +556,35 @@ button.adm-btn:hover {
 }
 
 #personPopupContent {
-    background: rgba(10, 15, 30, 0.96) !important;
-    border: 1px solid rgba(251, 191, 36, 0.45);
+    background: rgba(10, 15, 30, 0.97) !important;
+    border: 1px solid rgba(251, 191, 36, 0.5);
     border-radius: 14px;
     padding: 12px 14px !important;
-    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.72);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.78);
     color: #e2e8f0 !important;
+    pointer-events: none !important;
+}
+
+#personPopupContent .style211,
+#personPopupContent .style212,
+#personPopupContent .style215 {
+    color: #cbd5e1 !important;
+}
+
+#personPopupContent .style214 {
+    color: #7dd3fc !important;
+}
+
+#personPopupContent .style213,
+#personPopupContent .style207 {
+    color: #86efac !important;
+}
+
+#personPopupContent .span_style205 {
+    color: #fbbf24 !important;
+    font-weight: 700;
+}
+
+#personPopupContent .style208 {
+    color: #94a3b8 !important;
 }
