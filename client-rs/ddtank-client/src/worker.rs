@@ -5,13 +5,22 @@ use std::thread;
 use ddtank_data::GameData;
 use ddtank_net::{GameConnection, GameSession, HttpLoginInfo, PortalClient, ServerEntry, TransportMode};
 use ddtank_proto::{
-    build_game_direction, build_game_fire, build_game_load_progress, build_game_move,
-    build_game_skip, build_room_create, build_room_join, build_room_leave,
-    build_room_list_request, build_room_ready, build_room_start, build_scene_chat, code,
-    code_name, parse_battle_event, parse_login_response, parse_room_event, parse_scene_chat,
-    BattleEvent, ChatMessage, LoginSummary, PackageOut, RoomEvent,
+    build_game_direction, build_game_fire, build_game_fly, build_game_load_progress,
+    build_game_move, build_game_skip, build_game_stunt, build_game_take_card, build_room_create,
+    build_room_join, build_room_leave, build_room_list_request, build_room_ready,
+    build_room_start, build_scene_chat, code, code_name, parse_battle_event, parse_login_response,
+    parse_room_event, parse_scene_chat, BattleEvent, ChatMessage, LoginSummary, PackageOut,
+    RoomEvent,
 };
 use tokio::sync::mpsc as tokio_mpsc;
+
+/// Decoded RGBA image buffer for map background / destructible foreground.
+#[derive(Debug, Clone)]
+pub struct RgbaBitmap {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
 
 /// Commands sent from the UI thread to the background network thread.
 #[derive(Debug)]
@@ -71,6 +80,9 @@ pub enum NetCommand {
         angle: i32,
     },
     BattleSkip,
+    BattleStunt,
+    BattleFly,
+    BattleTakeCard(u8),
     Disconnect,
 }
 
@@ -90,6 +102,11 @@ pub enum NetEvent {
         maps: usize,
         balls: usize,
         data: GameData,
+    },
+    MapAssets {
+        map_id: i32,
+        back: Option<RgbaBitmap>,
+        fore: Option<RgbaBitmap>,
     },
     Connected {
         mode: TransportMode,
@@ -202,6 +219,21 @@ impl NetWorker {
                                                 send(NetEvent::Error(e.to_string()));
                                             }
                                         }
+                                        Some(NetCommand::BattleStunt) => {
+                                            if let Err(e) = active_conn.send_packet(&build_game_stunt()).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
+                                        Some(NetCommand::BattleFly) => {
+                                            if let Err(e) = active_conn.send_packet(&build_game_fly()).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
+                                        Some(NetCommand::BattleTakeCard(idx)) => {
+                                            if let Err(e) = active_conn.send_packet(&build_game_take_card(idx)).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
                                         Some(other) => {
                                             conn = None;
                                             handle_command(other, &mut portal, &mut session, &mut http_info, &mut conn, &send).await;
@@ -229,8 +261,16 @@ impl NetWorker {
                                                 },
                                                 code::GAME_CMD => match parse_battle_event(&mut p) {
                                                     Ok(evt) => {
-                                                        if matches!(evt, BattleEvent::GameLoad { .. }) {
-                                                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                                                        if let BattleEvent::GameLoad { map_id, .. } = evt {
+                                                            let load_start = std::time::Instant::now();
+                                                            if let Some(p_ref) = portal.as_ref() {
+                                                                let (back, fore) = fetch_map_bitmaps(p_ref, map_id).await;
+                                                                send(NetEvent::MapAssets { map_id, back, fore });
+                                                            }
+                                                            let elapsed = load_start.elapsed();
+                                                            if elapsed < std::time::Duration::from_millis(250) {
+                                                                tokio::time::sleep(std::time::Duration::from_millis(250) - elapsed).await;
+                                                            }
                                                             let _ = active_conn
                                                                 .send_packet(&build_game_load_progress(100))
                                                                 .await;
@@ -439,4 +479,51 @@ async fn fetch_servers_and_data(
         }
         Err(e) => send(NetEvent::PacketLog(format!("Cảnh báo: không tải được XML: {e}"))),
     }
+}
+
+async fn fetch_map_bitmaps(
+    portal: &PortalClient,
+    map_id: i32,
+) -> (Option<RgbaBitmap>, Option<RgbaBitmap>) {
+    let http = reqwest::Client::new();
+    let cache_dir = PathBuf::from(format!("cache/maps/{map_id}"));
+    let back_rel = format!("resource/image/map/{map_id}/back.jpg");
+    let fore_rel = format!("resource/image/map/{map_id}/fore.png");
+    let back_cache = cache_dir.join("back.jpg");
+    let fore_cache = cache_dir.join("fore.png");
+    tokio::join!(
+        fetch_cached_image(&http, portal.base_url(), &back_rel, &back_cache),
+        fetch_cached_image(&http, portal.base_url(), &fore_rel, &fore_cache),
+    )
+}
+
+async fn fetch_cached_image(
+    http: &reqwest::Client,
+    base_url: &ddtank_net::PortalUrl,
+    rel_path: &str,
+    cache_path: &PathBuf,
+) -> Option<RgbaBitmap> {
+    let raw = if cache_path.exists() {
+        std::fs::read(cache_path).ok()?
+    } else {
+        let url = base_url.join(rel_path).ok()?;
+        let resp = http.get(url).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let bytes = resp.bytes().await.ok()?.to_vec();
+        if let Some(parent) = cache_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(cache_path, &bytes);
+        bytes
+    };
+
+    let img = image::load_from_memory(&raw).ok()?.to_rgba8();
+    let (width, height) = img.dimensions();
+    Some(RgbaBitmap {
+        width,
+        height,
+        pixels: img.into_raw(),
+    })
 }

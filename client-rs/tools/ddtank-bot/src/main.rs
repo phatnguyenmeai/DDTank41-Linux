@@ -335,8 +335,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(BattleEvent::PlayerMove { living_id, x, y, .. }) => {
                     info!("<- BATTLE MOVE living_id={living_id} -> ({x},{y})");
                 }
-                Ok(BattleEvent::GameOver) => {
-                    info!("<- BATTLE GAME_OVER");
+                Ok(BattleEvent::Direction { living_id, direction }) => {
+                    info!("<- BATTLE DIRECTION living_id={living_id} dir={direction}");
+                }
+                Ok(BattleEvent::Dander { living_id, dander }) => {
+                    info!("<- BATTLE DANDER living_id={living_id} dander={dander}");
+                }
+                Ok(BattleEvent::TakeCard { is_auto, index, template_id, count }) => {
+                    info!("<- BATTLE TAKE_CARD idx={index} item={template_id} x{count} (auto={is_auto})");
+                }
+                Ok(BattleEvent::GameOver { results }) => {
+                    info!("<- BATTLE GAME_OVER ({} results)", results.len());
+                    for r in results {
+                        info!(
+                            "   living_id={} win={} kills={} +{}gp cards={}",
+                            r.living_id, r.is_win, r.total_kill, r.gain_gp, r.can_take_out
+                        );
+                    }
                 }
                 Ok(BattleEvent::Other(sub)) => {
                     info!("<- GAME_CMD sub={sub}");

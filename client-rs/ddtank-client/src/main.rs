@@ -197,15 +197,17 @@ impl DdtankApp {
                         self.push_log(format!("<- GAME_ROOM sub={sub}"));
                     }
                 },
+                NetEvent::MapAssets { map_id, back, fore } => {
+                    self.battle.set_map_assets(map_id, back, fore);
+                }
                 NetEvent::Battle(evt) => {
                     if matches!(evt, BattleEvent::GameCreate { .. } | BattleEvent::GameLoad { .. }) {
                         self.screen = Screen::Battle;
                     }
                     let my_id = self.http_info.as_ref().map(|i| i.player_id);
-                    let game_over = self.battle.apply_event(evt, my_id, self.game_data.as_ref());
-                    if game_over {
-                        self.status = "Trận đấu đã kết thúc! Quay lại phòng chờ.".into();
-                        self.screen = Screen::Room;
+                    self.battle.apply_event(evt, my_id, self.game_data.as_ref());
+                    if self.battle.game_over {
+                        self.status = "Trận đấu kết thúc! Hãy lật thẻ nhận thưởng rồi quay lại phòng chờ.".into();
                     }
                 }
                 NetEvent::Chat(msg) => {
@@ -606,7 +608,14 @@ impl eframe::App for DdtankApp {
             Screen::ServerSelect => self.ui_server_select(ui),
             Screen::Lobby => self.ui_lobby(ui),
             Screen::Room => self.ui_room(ui),
-            Screen::Battle => self.battle.ui(ui, ctx, &self.worker),
+            Screen::Battle => {
+                if self
+                    .battle
+                    .ui(ui, ctx, &self.worker, self.game_data.as_ref())
+                {
+                    self.screen = Screen::Room;
+                }
+            }
         });
     }
 }

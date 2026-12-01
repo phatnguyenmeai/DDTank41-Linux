@@ -1,11 +1,13 @@
 use std::collections::{HashMap, VecDeque};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ddtank_data::GameData;
-use ddtank_proto::{bomb_action, BattleEvent};
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use ddtank_proto::{bomb_action, BattleEvent, PlayerBattleResult};
+use eframe::egui::{
+    self, Color32, ColorImage, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Vec2,
+};
 
-use crate::worker::{NetCommand, NetWorker};
+use crate::worker::{NetCommand, NetWorker, RgbaBitmap};
 
 #[derive(Debug, Clone)]
 pub struct Fighter {
@@ -20,6 +22,7 @@ pub struct Fighter {
     pub blood: i32,
     pub max_blood: i32,
     pub energy: i32,
+    pub dander: i32,
     pub is_living: bool,
 }
 
@@ -35,6 +38,13 @@ struct ShotVisual {
     radii: f32,
 }
 
+#[derive(Debug, Clone)]
+struct FlippedCard {
+    template_id: i32,
+    count: i32,
+    is_auto: bool,
+}
+
 pub struct BattleState {
     pub map_id: i32,
     pub map_name: String,
@@ -42,14 +52,26 @@ pub struct BattleState {
     pub map_h: f32,
     pub wind: f32,
     pub turn_index: i32,
+    pub turn_deadline: Option<Instant>,
     pub active_living_id: i32,
     pub my_living_id: Option<i32>,
     pub fighters: HashMap<i32, Fighter>,
-    pub craters: Vec<(f32, f32, f32)>,
+    // Real map textures + CPU destructible foreground buffer
+    back_pending: Option<RgbaBitmap>,
+    back_tex: Option<TextureHandle>,
+    fore_bitmap: Option<RgbaBitmap>,
+    fore_dirty: bool,
+    fore_tex: Option<TextureHandle>,
+    // Fallback craters when fore.png is unavailable
+    craters: Vec<(f32, f32, f32)>,
     shots: Vec<ShotVisual>,
     pub aim_angle: i32,
     pub aim_power: f32,
     charging: bool,
+    // Post-match result & reward card flip
+    pub game_over: bool,
+    pub results: Vec<PlayerBattleResult>,
+    flipped_cards: HashMap<u8, FlippedCard>,
     pub log: VecDeque<String>,
 }
 
@@ -62,14 +84,23 @@ impl Default for BattleState {
             map_h: 800.0,
             wind: 0.0,
             turn_index: 0,
+            turn_deadline: None,
             active_living_id: -1,
             my_living_id: None,
             fighters: HashMap::new(),
+            back_pending: None,
+            back_tex: None,
+            fore_bitmap: None,
+            fore_dirty: false,
+            fore_tex: None,
             craters: Vec::new(),
             shots: Vec::new(),
             aim_angle: 45,
             aim_power: 50.0,
             charging: false,
+            game_over: false,
+            results: Vec::new(),
+            flipped_cards: HashMap::new(),
             log: VecDeque::with_capacity(60),
         }
     }
@@ -84,7 +115,75 @@ impl BattleState {
     }
 
     pub fn is_my_turn(&self) -> bool {
-        self.my_living_id.is_some_and(|id| id == self.active_living_id)
+        !self.game_over && self.my_living_id.is_some_and(|id| id == self.active_living_id)
+    }
+
+    pub fn set_map_assets(&mut self, map_id: i32, back: Option<RgbaBitmap>, fore: Option<RgbaBitmap>) {
+        self.map_id = map_id;
+        self.back_pending = back;
+        self.back_tex = None;
+        if let Some(f) = fore {
+            self.map_w = f.width as f32;
+            self.map_h = f.height as f32;
+            self.fore_bitmap = Some(f);
+            self.fore_dirty = true;
+            self.fore_tex = None;
+            self.push_log(format!("Đã tải địa hình thật {}x{} (phá huỷ được).", self.map_w, self.map_h));
+        }
+    }
+
+    /// Carves a circular crater directly out of the CPU `fore.png` RGBA alpha channel.
+    fn carve_crater(&mut self, cx: f32, cy: f32, radius: f32) {
+        let Some(fore) = self.fore_bitmap.as_mut() else {
+            self.craters.push((cx, cy, radius));
+            return;
+        };
+        let r = radius.max(12.0);
+        let r2 = r * r;
+        let x0 = ((cx - r).floor() as i32).max(0) as u32;
+        let x1 = ((cx + r).ceil() as i32).min(fore.width as i32 - 1) as u32;
+        let y0 = ((cy - r).floor() as i32).max(0) as u32;
+        let y1 = ((cy + r).ceil() as i32).min(fore.height as i32 - 1) as u32;
+        let w = fore.width;
+        for y in y0..=y1 {
+            let dy = y as f32 - cy;
+            let dy2 = dy * dy;
+            let row = (y * w) as usize;
+            for x in x0..=x1 {
+                let dx = x as f32 - cx;
+                if dx * dx + dy2 <= r2 {
+                    let idx = (row + x as usize) * 4;
+                    if idx + 3 < fore.pixels.len() {
+                        fore.pixels[idx + 3] = 0;
+                    }
+                }
+            }
+        }
+        self.fore_dirty = true;
+    }
+
+    fn sync_textures(&mut self, ctx: &egui::Context) {
+        if let Some(back) = self.back_pending.take() {
+            let ci = ColorImage::from_rgba_unmultiplied(
+                [back.width as usize, back.height as usize],
+                &back.pixels,
+            );
+            self.back_tex = Some(ctx.load_texture("map_back", ci, TextureOptions::LINEAR));
+        }
+        if self.fore_dirty {
+            self.fore_dirty = false;
+            if let Some(fore) = &self.fore_bitmap {
+                let ci = ColorImage::from_rgba_unmultiplied(
+                    [fore.width as usize, fore.height as usize],
+                    &fore.pixels,
+                );
+                if let Some(tex) = self.fore_tex.as_mut() {
+                    tex.set(ci, TextureOptions::LINEAR);
+                } else {
+                    self.fore_tex = Some(ctx.load_texture("map_fore", ci, TextureOptions::LINEAR));
+                }
+            }
+        }
     }
 
     pub fn apply_event(
@@ -92,14 +191,19 @@ impl BattleState {
         evt: BattleEvent,
         my_player_id: Option<i32>,
         game_data: Option<&GameData>,
-    ) -> bool {
-        let mut game_over = false;
+    ) {
         match evt {
             BattleEvent::GameCreate { players, .. } => {
                 self.fighters.clear();
                 self.craters.clear();
                 self.shots.clear();
+                self.results.clear();
+                self.flipped_cards.clear();
+                self.game_over = false;
                 self.my_living_id = None;
+                self.back_tex = None;
+                self.fore_tex = None;
+                self.fore_bitmap = None;
                 for p in players {
                     if my_player_id == Some(p.player_id) {
                         self.my_living_id = Some(p.living_id);
@@ -117,6 +221,7 @@ impl BattleState {
                             blood: p.max_blood,
                             max_blood: p.max_blood.max(1),
                             energy: 240,
+                            dander: 0,
                             is_living: true,
                         },
                     );
@@ -127,11 +232,13 @@ impl BattleState {
                 self.map_id = map_id;
                 if let Some(m) = game_data.and_then(|d| d.maps.get(&map_id)) {
                     self.map_name = m.name.clone();
-                    if m.foreground_width > 0 {
-                        self.map_w = m.foreground_width as f32;
-                    }
-                    if m.foreground_height > 0 {
-                        self.map_h = m.foreground_height as f32;
+                    if self.fore_bitmap.is_none() {
+                        if m.foreground_width > 0 {
+                            self.map_w = m.foreground_width as f32;
+                        }
+                        if m.foreground_height > 0 {
+                            self.map_h = m.foreground_height as f32;
+                        }
                     }
                 } else {
                     self.map_name = format!("Map #{map_id}");
@@ -154,6 +261,7 @@ impl BattleState {
                         blood: f.blood,
                         max_blood: f.max_blood.max(1),
                         energy: 240,
+                        dander: f.dander,
                         is_living: true,
                     });
                     entry.x = f.x as f32;
@@ -161,6 +269,7 @@ impl BattleState {
                     entry.direction = if f.direction >= 0 { 1 } else { -1 };
                     entry.blood = f.blood;
                     entry.max_blood = f.max_blood.max(1);
+                    entry.dander = f.dander;
                     entry.team = f.team;
                 }
                 self.push_log("Trận đấu bắt đầu!".into());
@@ -168,13 +277,18 @@ impl BattleState {
             BattleEvent::NextTurn {
                 active_living_id,
                 wind,
+                turn_time,
                 turn_index,
                 players,
-                ..
             } => {
                 self.active_living_id = active_living_id;
                 self.wind = wind;
                 self.turn_index = turn_index;
+                self.turn_deadline = if turn_time > 0 {
+                    Some(Instant::now() + Duration::from_secs(turn_time as u64))
+                } else {
+                    None
+                };
                 self.charging = false;
                 for p in players {
                     if let Some(f) = self.fighters.get_mut(&p.living_id) {
@@ -183,6 +297,7 @@ impl BattleState {
                         f.y = p.y as f32;
                         f.blood = p.blood;
                         f.energy = p.energy;
+                        f.dander = p.dander;
                     }
                 }
                 let who = self
@@ -191,6 +306,19 @@ impl BattleState {
                     .map(|f| f.nickname.clone())
                     .unwrap_or_else(|| format!("#{active_living_id}"));
                 self.push_log(format!("Lượt #{turn_index}: {who} (Gió {wind:+.1})"));
+            }
+            BattleEvent::Direction {
+                living_id,
+                direction,
+            } => {
+                if let Some(f) = self.fighters.get_mut(&living_id) {
+                    f.direction = if direction >= 0 { 1 } else { -1 };
+                }
+            }
+            BattleEvent::Dander { living_id, dander } => {
+                if let Some(f) = self.fighters.get_mut(&living_id) {
+                    f.dander = dander;
+                }
             }
             BattleEvent::PlayerMove {
                 living_id,
@@ -222,11 +350,11 @@ impl BattleState {
                             bomb_action::BOMB => {
                                 impact = Some((act.p1 as f32, act.p2 as f32));
                                 if b.dig_map {
-                                    self.craters.push((
+                                    self.carve_crater(
                                         act.p1 as f32,
                                         act.p2 as f32,
-                                        (b.radii.max(20)) as f32,
-                                    ));
+                                        b.radii.max(20) as f32,
+                                    );
                                 }
                             }
                             bomb_action::KILL_PLAYER => {
@@ -273,21 +401,49 @@ impl BattleState {
                 }
                 self.push_log(format!("HP #{living_id}: {blood} (Δ {delta})"));
             }
-            BattleEvent::GameOver => {
+            BattleEvent::TakeCard {
+                is_auto,
+                index,
+                template_id,
+                count,
+            } => {
+                self.flipped_cards.insert(
+                    index,
+                    FlippedCard {
+                        template_id,
+                        count,
+                        is_auto,
+                    },
+                );
+            }
+            BattleEvent::GameOver { results } => {
+                self.game_over = true;
+                self.results = results;
+                self.turn_deadline = None;
                 self.push_log("Trận đấu kết thúc!".into());
-                game_over = true;
             }
             BattleEvent::Other(_) => {}
         }
-        game_over
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, worker: &NetWorker) {
+    /// Renders the battle screen. Returns `true` if the user clicked "Quay lại phòng chờ".
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        worker: &NetWorker,
+        game_data: Option<&GameData>,
+    ) -> bool {
+        self.sync_textures(ctx);
+
         let now = Instant::now();
-        self.shots.retain(|s| now.duration_since(s.started_at).as_secs_f32() < s.duration_s + 0.5);
-        if !self.shots.is_empty() || self.charging {
+        self.shots
+            .retain(|s| now.duration_since(s.started_at).as_secs_f32() < s.duration_s + 0.5);
+        if !self.shots.is_empty() || self.charging || self.turn_deadline.is_some() {
             ctx.request_repaint();
         }
+
+        let mut return_to_room = false;
 
         // Top HUD
         ui.horizontal(|ui| {
@@ -296,7 +452,18 @@ impl BattleState {
             ui.strong(format!("Gió: {:+.1}", self.wind));
             ui.separator();
             ui.label(format!("Lượt #{}", self.turn_index));
-            if self.is_my_turn() {
+            if let Some(dl) = self.turn_deadline {
+                let rem = dl.saturating_duration_since(now).as_secs();
+                ui.separator();
+                ui.strong(format!("⏱ {rem}s"));
+            }
+            ui.separator();
+            if self.game_over {
+                ui.colored_label(Color32::from_rgb(255, 210, 80), "★ KẾT THÚC");
+                if ui.button("Quay lại phòng chờ").clicked() {
+                    return_to_room = true;
+                }
+            } else if self.is_my_turn() {
                 ui.colored_label(Color32::from_rgb(80, 230, 110), "● LƯỢT CỦA BẠN");
             } else {
                 ui.label("Đang chờ lượt đối thủ...");
@@ -308,29 +475,35 @@ impl BattleState {
         let (rect, _resp) = ui.allocate_exact_size(avail, egui::Sense::hover());
         let painter = ui.painter_at(rect);
 
-        // Sky background
-        painter.rect_filled(rect, 4.0, Color32::from_rgb(24, 34, 52));
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        if let Some(back_tex) = &self.back_tex {
+            painter.image(back_tex.id(), rect, uv, Color32::WHITE);
+        } else {
+            painter.rect_filled(rect, 4.0, Color32::from_rgb(24, 34, 52));
+        }
+
         let scale_x = rect.width() / self.map_w.max(1.0);
         let scale_y = rect.height() / self.map_h.max(1.0);
         let to_screen = |wx: f32, wy: f32| -> Pos2 {
             Pos2::new(rect.left() + wx * scale_x, rect.top() + wy * scale_y)
         };
 
-        // Ground line (reference)
-        let ground_y = rect.bottom() - rect.height() * 0.22;
-        painter.rect_filled(
-            Rect::from_min_max(Pos2::new(rect.left(), ground_y), rect.max),
-            0.0,
-            Color32::from_rgb(48, 62, 54),
-        );
-
-        // Craters from bomb impacts
-        for &(cx, cy, cr) in &self.craters {
-            painter.circle_filled(
-                to_screen(cx, cy),
-                (cr * scale_x).max(4.0),
-                Color32::from_rgb(24, 34, 52),
+        if let Some(fore_tex) = &self.fore_tex {
+            painter.image(fore_tex.id(), rect, uv, Color32::WHITE);
+        } else {
+            let ground_y = rect.bottom() - rect.height() * 0.22;
+            painter.rect_filled(
+                Rect::from_min_max(Pos2::new(rect.left(), ground_y), rect.max),
+                0.0,
+                Color32::from_rgb(48, 62, 54),
             );
+            for &(cx, cy, cr) in &self.craters {
+                painter.circle_filled(
+                    to_screen(cx, cy),
+                    (cr * scale_x).max(4.0),
+                    Color32::from_rgb(24, 34, 52),
+                );
+            }
         }
 
         // Fighters
@@ -344,22 +517,25 @@ impl BattleState {
                 Color32::from_rgb(255, 95, 95)
             };
 
-            if f.living_id == self.active_living_id {
+            if f.living_id == self.active_living_id && !self.game_over {
                 painter.circle_stroke(pos, 16.0, Stroke::new(2.0_f32, Color32::YELLOW));
             }
             painter.circle_filled(pos, 10.0, color);
 
-            // Aim vector for self
+            // Facing indicator / aim vector
             if Some(f.living_id) == self.my_living_id && f.is_living {
                 let rad = (self.aim_angle as f32).to_radians();
                 let dir_f = f.direction as f32;
                 let end = Pos2::new(pos.x + dir_f * rad.cos() * 28.0, pos.y - rad.sin() * 28.0);
                 painter.line_segment([pos, end], Stroke::new(2.5_f32, Color32::WHITE));
+            } else if f.is_living {
+                let end = Pos2::new(pos.x + f.direction as f32 * 14.0, pos.y - 4.0);
+                painter.line_segment([pos, end], Stroke::new(2.0_f32, Color32::LIGHT_GRAY));
             }
 
             // HP bar
             let hp_ratio = (f.blood.max(0) as f32 / f.max_blood.max(1) as f32).clamp(0.0, 1.0);
-            let bar_w = 40.0;
+            let bar_w = 42.0;
             let bar_min = Pos2::new(pos.x - bar_w * 0.5, pos.y - 24.0);
             painter.rect_filled(
                 Rect::from_min_size(bar_min, Vec2::new(bar_w, 5.0)),
@@ -385,7 +561,6 @@ impl BattleState {
             let elapsed = now.duration_since(s.started_at).as_secs_f32();
             let t = (elapsed / s.duration_s).clamp(0.0, 1.0);
             let cur_pos = if let Some((ix, iy)) = s.impact {
-                // Smooth ballistic arc from start to server impact point
                 let px = s.start_x + (ix - s.start_x) * t;
                 let arc_lift = 4.0 * t * (1.0 - t) * (-s.vy.abs().min(300.0) * 0.45);
                 let py = s.start_y + (iy - s.start_y) * t + arc_lift;
@@ -408,12 +583,64 @@ impl BattleState {
             }
         }
 
-        // Controls (keyboard + HUD)
+        // Post-match Result & Reward Card Flip Panel
+        if self.game_over {
+            ui.add_space(6.0);
+            let my_res = self
+                .my_living_id
+                .and_then(|id| self.results.iter().find(|r| r.living_id == id));
+            let banner = match my_res {
+                Some(r) if r.is_win => "CHIẾN THẮNG!",
+                Some(_) => "THẤT BẠI",
+                None => "TRẬN ĐẤU KẾT THÚC",
+            };
+            ui.horizontal(|ui| {
+                ui.heading(banner);
+                if let Some(r) = my_res {
+                    ui.label(format!(
+                        "| Hạ gục: {} | +{} GP | Công trạng: {} | Lượt lật thẻ: {}",
+                        r.total_kill, r.gain_gp, r.gain_offer, r.can_take_out
+                    ));
+                }
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                for idx in 0u8..9 {
+                    if let Some(card) = self.flipped_cards.get(&idx) {
+                        let item_name = game_data
+                            .and_then(|d| d.items.get(&card.template_id))
+                            .map(|i| i.name.as_str())
+                            .unwrap_or("Vật phẩm");
+                        let tag = if card.is_auto { " (auto)" } else { "" };
+                        ui.add_enabled(
+                            false,
+                            egui::Button::new(format!("#{}: {} x{}{}", idx + 1, item_name, card.count, tag)),
+                        );
+                    } else if ui.button(format!("Lật thẻ #{}", idx + 1)).clicked() {
+                        worker.send(NetCommand::BattleTakeCard(idx));
+                    }
+                }
+            });
+            return return_to_room;
+        }
+
+        // In-battle controls & Energy/POW bars
         ui.add_space(6.0);
-        let my_turn = self.is_my_turn();
-        if my_turn {
-            if let Some(me) = self.my_living_id.and_then(|id| self.fighters.get(&id)).cloned() {
-                // Keyboard controls
+        if let Some(me) = self.my_living_id.and_then(|id| self.fighters.get(&id)).cloned() {
+            ui.horizontal(|ui| {
+                ui.label(format!("Thể lực: {}/240", me.energy));
+                ui.add(
+                    egui::ProgressBar::new((me.energy as f32 / 240.0).clamp(0.0, 1.0))
+                        .desired_width(110.0),
+                );
+                ui.label(format!("Nộ (POW): {}/200", me.dander));
+                ui.add(
+                    egui::ProgressBar::new((me.dander as f32 / 200.0).clamp(0.0, 1.0))
+                        .desired_width(110.0),
+                );
+            });
+
+            if self.is_my_turn() {
                 ctx.input(|inp| {
                     if inp.key_pressed(egui::Key::ArrowUp) || inp.key_pressed(egui::Key::W) {
                         self.aim_angle = (self.aim_angle + 2).min(90);
@@ -427,7 +654,7 @@ impl BattleState {
                         worker.send(NetCommand::BattleMove {
                             x: nx,
                             y: me.y as i32,
-                            dir: 255, // -1 as u8
+                            dir: 255,
                             turn: self.turn_index as i16,
                         });
                     }
@@ -440,6 +667,12 @@ impl BattleState {
                             dir: 1,
                             turn: self.turn_index as i16,
                         });
+                    }
+                    if inp.key_pressed(egui::Key::F) {
+                        worker.send(NetCommand::BattleFly);
+                    }
+                    if inp.key_pressed(egui::Key::P) {
+                        worker.send(NetCommand::BattleSkip);
                     }
                     if inp.key_down(egui::Key::Space) {
                         if !self.charging {
@@ -483,24 +716,35 @@ impl BattleState {
                             angle,
                         });
                     }
-                    if ui.button("Bỏ lượt").clicked() {
+                    if ui
+                        .add_enabled(me.dander >= 200, egui::Button::new("POW!"))
+                        .clicked()
+                    {
+                        worker.send(NetCommand::BattleStunt);
+                    }
+                    if ui.button("Bay (F)").clicked() {
+                        worker.send(NetCommand::BattleFly);
+                    }
+                    if ui.button("Bỏ lượt (P)").clicked() {
                         worker.send(NetCommand::BattleSkip);
                     }
                 });
+            } else {
+                ui.label("Phím khi tới lượt: A/D di chuyển · W/S góc · Giữ Space nạp lực & thả bắn · F bay · P bỏ lượt.");
             }
-        } else {
-            ui.label("Phím điều khiển khi tới lượt: A/D di chuyển · W/S chỉnh góc · Giữ Space nạp lực & thả để bắn.");
         }
 
         ui.separator();
         egui::ScrollArea::vertical()
             .id_salt("battle_log_scroll")
             .stick_to_bottom(true)
-            .max_height(100.0)
+            .max_height(85.0)
             .show(ui, |ui| {
                 for line in &self.log {
                     ui.monospace(line);
                 }
             });
+
+        return_to_room
     }
 }

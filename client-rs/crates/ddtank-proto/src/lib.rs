@@ -8,9 +8,10 @@ pub mod room;
 use thiserror::Error;
 
 pub use battle::{
-    bomb_action, build_game_direction, build_game_fire, build_game_load_progress, build_game_move,
-    build_game_skip, parse_battle_event, tank_cmd, BattleEvent, BattlePlayerInit, BombAction,
-    BombFlight, FighterStart, TurnPlayerState,
+    bomb_action, build_game_direction, build_game_fire, build_game_fly, build_game_load_progress,
+    build_game_move, build_game_skip, build_game_stunt, build_game_take_card, parse_battle_event,
+    tank_cmd, BattleEvent, BattlePlayerInit, BombAction, BombFlight, FighterStart,
+    PlayerBattleResult, TurnPlayerState,
 };
 pub use cipher::{CipherState, DEFAULT_KEY};
 pub use codes::{code, code_name};

@@ -13,7 +13,11 @@ pub mod tank_cmd {
     pub const MOVESTOP: u8 = 10;
     pub const HEALTH: u8 = 11;
     pub const SKIPNEXT: u8 = 12;
+    pub const DANDER: u8 = 14;
+    pub const STUNT: u8 = 15;
     pub const LOAD: u8 = 16;
+    pub const AIRPLANE: u8 = 40;
+    pub const TAKE_CARD: u8 = 98;
     pub const START_GAME: u8 = 99;
     pub const GAME_OVER: u8 = 100;
     pub const GAME_CREATE: u8 = 101;
@@ -90,6 +94,18 @@ pub struct BombFlight {
     pub actions: Vec<BombAction>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PlayerBattleResult {
+    pub living_id: i32,
+    pub is_win: bool,
+    pub grade: i32,
+    pub gp: i32,
+    pub total_kill: i32,
+    pub gain_gp: i32,
+    pub gain_offer: i32,
+    pub can_take_out: i32,
+}
+
 /// Parsed inbound `GAME_CMD` (91) battle event.
 #[derive(Debug, Clone)]
 pub enum BattleEvent {
@@ -118,6 +134,14 @@ pub enum BattleEvent {
         turn_index: i32,
         players: Vec<TurnPlayerState>,
     },
+    Direction {
+        living_id: i32,
+        direction: i32,
+    },
+    Dander {
+        living_id: i32,
+        dander: i32,
+    },
     PlayerMove {
         living_id: i32,
         move_type: u8,
@@ -137,7 +161,15 @@ pub enum BattleEvent {
         blood: i32,
         delta: i32,
     },
-    GameOver,
+    TakeCard {
+        is_auto: bool,
+        index: u8,
+        template_id: i32,
+        count: i32,
+    },
+    GameOver {
+        results: Vec<PlayerBattleResult>,
+    },
     Other(u8),
 }
 
@@ -187,6 +219,28 @@ pub fn build_game_skip() -> PackageOut {
     let mut pkt = PackageOut::new(code::GAME_CMD);
     pkt.write_u8(tank_cmd::SKIPNEXT);
     pkt.write_u8(0);
+    pkt
+}
+
+/// Activates POW / special skill (`StuntCommand`, requires `dander >= 200`).
+pub fn build_game_stunt() -> PackageOut {
+    let mut pkt = PackageOut::new(code::GAME_CMD);
+    pkt.write_u8(tank_cmd::STUNT);
+    pkt
+}
+
+/// Activates paper airplane / fly skill (`FlyCommand`).
+pub fn build_game_fly() -> PackageOut {
+    let mut pkt = PackageOut::new(code::GAME_CMD);
+    pkt.write_u8(tank_cmd::AIRPLANE);
+    pkt
+}
+
+/// Flips a post-match reward card (`0..=8`).
+pub fn build_game_take_card(index: u8) -> PackageOut {
+    let mut pkt = PackageOut::new(code::GAME_CMD);
+    pkt.write_u8(tank_cmd::TAKE_CARD);
+    pkt.write_u8(index);
     pkt
 }
 
@@ -462,6 +516,19 @@ pub fn parse_battle_event(pkt: &mut PackageIn) -> Result<BattleEvent, ProtoError
                 bombs,
             })
         }
+        tank_cmd::DIRECTION => {
+            let living_id = pkt.param1;
+            let direction = pkt.read_i32()?;
+            Ok(BattleEvent::Direction {
+                living_id,
+                direction,
+            })
+        }
+        tank_cmd::DANDER => {
+            let living_id = pkt.param1;
+            let dander = pkt.read_i32()?;
+            Ok(BattleEvent::Dander { living_id, dander })
+        }
         tank_cmd::HEALTH => {
             let living_id = pkt.param1;
             let kind = pkt.read_u8()?;
@@ -474,7 +541,54 @@ pub fn parse_battle_event(pkt: &mut PackageIn) -> Result<BattleEvent, ProtoError
                 delta,
             })
         }
-        tank_cmd::GAME_OVER => Ok(BattleEvent::GameOver),
+        tank_cmd::TAKE_CARD => {
+            let is_auto = pkt.read_bool()?;
+            let index = pkt.read_u8()?;
+            let template_id = pkt.read_i32()?;
+            let count = pkt.read_i32()?;
+            Ok(BattleEvent::TakeCard {
+                is_auto,
+                index,
+                template_id,
+                count,
+            })
+        }
+        tank_cmd::GAME_OVER => {
+            let mut results = Vec::new();
+            if pkt.remaining() >= 4 {
+                let count = pkt.read_i32()?.max(0) as usize;
+                for _ in 0..count {
+                    if pkt.remaining() < 105 {
+                        break;
+                    }
+                    let living_id = pkt.read_i32()?;
+                    let is_win = pkt.read_bool()?;
+                    let grade = pkt.read_i32()?;
+                    let gp = pkt.read_i32()?;
+                    let total_kill = pkt.read_i32()?;
+                    for _ in 0..13 {
+                        let _ = pkt.read_i32()?;
+                    }
+                    let gain_gp = pkt.read_i32()?;
+                    for _ in 0..7 {
+                        let _ = pkt.read_i32()?;
+                    }
+                    let gain_offer = pkt.read_i32()?;
+                    let can_take_out = pkt.read_i32()?;
+                    results.push(PlayerBattleResult {
+                        living_id,
+                        is_win,
+                        grade,
+                        gp,
+                        total_kill,
+                        gain_gp,
+                        gain_offer,
+                        can_take_out,
+                    });
+                }
+            }
+            Ok(BattleEvent::GameOver { results })
+        }
         other => Ok(BattleEvent::Other(other)),
     }
 }
