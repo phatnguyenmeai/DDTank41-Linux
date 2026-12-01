@@ -87,8 +87,41 @@ struct DdtankApp {
     packet_log: VecDeque<String>,
 }
 
+fn install_unicode_font(ctx: &egui::Context) {
+    let candidates: &[&str] = &[
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+    ];
+    for path in candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            let mut fonts = egui::FontDefinitions::default();
+            fonts.font_data.insert(
+                "system_unicode".into(),
+                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .insert(0, "system_unicode".into());
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .push("system_unicode".into());
+            ctx.set_fonts(fonts);
+            break;
+        }
+    }
+}
+
 impl DdtankApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        install_unicode_font(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
         let worker = NetWorker::spawn(move || ctx.request_repaint());
         let cfg = ClientConfig::load();
