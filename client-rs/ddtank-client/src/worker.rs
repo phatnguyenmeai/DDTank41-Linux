@@ -5,12 +5,13 @@ use std::thread;
 use ddtank_data::GameData;
 use ddtank_net::{GameConnection, GameSession, HttpLoginInfo, PortalClient, ServerEntry, TransportMode};
 use ddtank_proto::{
-    build_game_direction, build_game_fire, build_game_fly, build_game_load_progress,
-    build_game_move, build_game_skip, build_game_stunt, build_game_take_card, build_room_create,
-    build_room_join, build_room_leave, build_room_list_request, build_room_ready,
-    build_room_start, build_scene_chat, code, code_name, parse_battle_event, parse_login_response,
-    parse_room_event, parse_scene_chat, BattleEvent, ChatMessage, LoginSummary, PackageOut,
-    RoomEvent,
+    build_buy_goods, build_change_item_place, build_game_direction, build_game_fire,
+    build_game_fly, build_game_load_progress, build_game_move, build_game_skip, build_game_stunt,
+    build_game_take_card, build_item_strengthen, build_room_create, build_room_join,
+    build_room_leave, build_room_list_request, build_room_ready, build_room_start,
+    build_scene_chat, code, code_name, parse_battle_event, parse_grid_goods, parse_login_response,
+    parse_private_info, parse_room_event, parse_scene_chat, BattleEvent, ChatMessage,
+    InventoryUpdate, LoginSummary, PackageOut, PrivateInfoUpdate, RoomEvent,
 };
 use tokio::sync::mpsc as tokio_mpsc;
 
@@ -66,6 +67,21 @@ pub enum NetCommand {
         channel: u8,
         text: String,
     },
+    MoveItem {
+        bag: u8,
+        place: i32,
+        to_bag: u8,
+        to_place: i32,
+        count: i32,
+    },
+    BuyGoods {
+        goods_id: i32,
+        buy_option: i32,
+        dress: bool,
+    },
+    StrengthenItem {
+        is_consortia: bool,
+    },
     BattleDirection(i32),
     BattleMove {
         x: i32,
@@ -113,6 +129,11 @@ pub enum NetEvent {
         port: u16,
     },
     LoginSuccess(LoginSummary),
+    PrivateInfo(PrivateInfoUpdate),
+    Inventory(InventoryUpdate),
+    StrengthenResult {
+        success: bool,
+    },
     Room(RoomEvent),
     Battle(BattleEvent),
     Chat(ChatMessage),
@@ -199,6 +220,24 @@ impl NetWorker {
                                                 send(NetEvent::Error(e.to_string()));
                                             }
                                         }
+                                        Some(NetCommand::MoveItem { bag, place, to_bag, to_place, count }) => {
+                                            let pkt = build_change_item_place(bag, place, to_bag, to_place, count, false);
+                                            if let Err(e) = active_conn.send_packet(&pkt).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
+                                        Some(NetCommand::BuyGoods { goods_id, buy_option, dress }) => {
+                                            let pkt = build_buy_goods(goods_id, buy_option, dress);
+                                            if let Err(e) = active_conn.send_packet(&pkt).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
+                                        Some(NetCommand::StrengthenItem { is_consortia }) => {
+                                            let pkt = build_item_strengthen(is_consortia);
+                                            if let Err(e) = active_conn.send_packet(&pkt).await {
+                                                send(NetEvent::Error(e.to_string()));
+                                            }
+                                        }
                                         Some(NetCommand::BattleDirection(dir)) => {
                                             if let Err(e) = active_conn.send_packet(&build_game_direction(dir)).await {
                                                 send(NetEvent::Error(e.to_string()));
@@ -252,6 +291,18 @@ impl NetWorker {
                                                     Ok(Err(msg)) => send(NetEvent::Error(format!("Đăng nhập thất bại: {msg}"))),
                                                     Err(e) => send(NetEvent::PacketLog(format!("LOGIN parse err: {e}"))),
                                                 },
+                                                code::UPDATE_PRIVATE_INFO => match parse_private_info(&mut p) {
+                                                    Ok(info) => send(NetEvent::PrivateInfo(info)),
+                                                    Err(e) => send(NetEvent::PacketLog(format!("PRIVATE_INFO parse err: {e}"))),
+                                                },
+                                                code::GRID_GOODS => match parse_grid_goods(&mut p) {
+                                                    Ok(inv) => send(NetEvent::Inventory(inv)),
+                                                    Err(e) => send(NetEvent::PacketLog(format!("GRID_GOODS parse err: {e}"))),
+                                                },
+                                                code::ITEM_STRENGTHEN => {
+                                                    let res = p.read_u8().unwrap_or(1);
+                                                    send(NetEvent::StrengthenResult { success: res == 0 });
+                                                }
                                                 code::GAME_ROOM_LIST => {
                                                     let _ = active_conn.send_packet(&build_room_list_request(1, 10000)).await;
                                                 }

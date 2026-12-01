@@ -1,5 +1,6 @@
 mod battle;
 mod config;
+mod inventory;
 mod worker;
 
 use std::collections::VecDeque;
@@ -11,12 +12,21 @@ use eframe::egui;
 
 use crate::battle::BattleState;
 use crate::config::{ClientConfig, SavedTransport};
+use crate::inventory::InventoryState;
 use crate::worker::{NetCommand, NetEvent, NetWorker};
 
 #[derive(Debug, PartialEq, Eq)]
 enum AuthTab {
     Login,
     Register,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum LobbyTab {
+    Rooms,
+    Bag,
+    Shop,
+    Forge,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,6 +69,8 @@ struct DdtankApp {
     bot_count: i32,
     chat_input: String,
     chat_log: VecDeque<ChatMessage>,
+    lobby_tab: LobbyTab,
+    inventory: InventoryState,
     battle: BattleState,
     packet_log: VecDeque<String>,
 }
@@ -98,6 +110,8 @@ impl DdtankApp {
             bot_count: 1,
             chat_input: String::new(),
             chat_log: VecDeque::with_capacity(100),
+            lobby_tab: LobbyTab::Rooms,
+            inventory: InventoryState::default(),
             battle: BattleState::default(),
             packet_log: VecDeque::with_capacity(200),
         }
@@ -155,6 +169,26 @@ impl DdtankApp {
                 NetEvent::LoginSuccess(summary) => {
                     self.player = Some(summary);
                     self.status = "Đăng nhập máy chủ thành công!".into();
+                }
+                NetEvent::PrivateInfo(info) => {
+                    if let Some(p) = self.player.as_mut() {
+                        p.money = info.money;
+                        p.gold = info.gold;
+                        p.medal = info.medal;
+                        p.score = info.score;
+                    }
+                }
+                NetEvent::Inventory(upd) => {
+                    self.inventory.apply_update(upd);
+                }
+                NetEvent::StrengthenResult { success } => {
+                    let msg = if success {
+                        "Cường hoá THÀNH CÔNG!".to_string()
+                    } else {
+                        "Cường hoá thất bại (đã cộng điểm kinh nghiệm cường hoá).".to_string()
+                    };
+                    self.inventory.last_strengthen_msg = msg.clone();
+                    self.status = msg;
                 }
                 NetEvent::Room(room_evt) => match room_evt {
                     RoomEvent::RoomList { total, rooms } => {
@@ -222,6 +256,7 @@ impl DdtankApp {
                     self.player = None;
                     self.current_room = None;
                     self.room_players.clear();
+                    self.inventory.clear();
                     self.screen = if self.servers.is_empty() {
                         Screen::Auth
                     } else {
@@ -406,7 +441,7 @@ impl DdtankApp {
 
     fn ui_lobby(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Sảnh Game (M2)");
+            ui.heading("Sảnh Game (M4)");
             if let Some((mode, port)) = self.active_transport {
                 ui.label(format!("| Kết nối: {mode:?} :{port}"));
             }
@@ -414,7 +449,6 @@ impl DdtankApp {
                 self.worker.send(NetCommand::Disconnect);
             }
         });
-        ui.separator();
 
         if let Some(p) = &self.player {
             ui.horizontal(|ui| {
@@ -422,11 +456,41 @@ impl DdtankApp {
                 ui.label(format!("| Vàng: {}", p.gold));
                 ui.label(format!("| Xu: {}", p.money));
                 ui.label(format!("| VIP: {}", p.vip_level));
-                ui.label(format!("| Công/Thủ/Nhanh/May: {}/{}/{}/{}", p.attack, p.defence, p.agility, p.luck));
+                ui.label(format!(
+                    "| Công/Thủ/Nhanh/May: {}/{}/{}/{}",
+                    p.attack, p.defence, p.agility, p.luck
+                ));
             });
         }
 
         ui.separator();
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Rooms, "⚔ Sảnh & Phòng");
+            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Bag, "🎒 Túi đồ & Trang bị");
+            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Shop, "🛒 Cửa hàng");
+            ui.selectable_value(&mut self.lobby_tab, LobbyTab::Forge, "🔨 Tiệm Rèn");
+        });
+        ui.separator();
+
+        match self.lobby_tab {
+            LobbyTab::Bag => {
+                self.inventory
+                    .ui_bag(ui, &self.worker, self.game_data.as_ref());
+                return;
+            }
+            LobbyTab::Shop => {
+                self.inventory
+                    .ui_shop(ui, &self.worker, self.game_data.as_ref());
+                return;
+            }
+            LobbyTab::Forge => {
+                self.inventory
+                    .ui_forge(ui, &self.worker, self.game_data.as_ref());
+                return;
+            }
+            LobbyTab::Rooms => {}
+        }
+
         ui.horizontal(|ui| {
             ui.strong("Danh sách phòng:");
             if ui.selectable_label(self.hall_type == 1, "Chiến đấu (PvP)").clicked() {

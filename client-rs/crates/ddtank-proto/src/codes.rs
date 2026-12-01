@@ -13,6 +13,9 @@ pub mod code {
     pub const SCENE_CHANNEL_CHANGE: u16 = 24;
     pub const CHANGE_NICKNAME: u16 = 33;
     pub const UPDATE_PRIVATE_INFO: u16 = 38;
+    pub const BUY_GOODS: u16 = 44;
+    pub const CHANGE_PLACE_GOODS: u16 = 49;
+    pub const ITEM_STRENGTHEN: u16 = 59;
     pub const UPDATE_PLAYER_INFO: u16 = 67;
     pub const UPDATE_PLAYER_PROPERTY: u16 = 164;
     pub const ITEM_STORE: u16 = 79;
@@ -52,6 +55,9 @@ pub fn code_name(code: u16) -> &'static str {
         code::SCENE_CHANNEL_CHANGE => "SCENE_CHANNEL_CHANGE",
         code::CHANGE_NICKNAME => "CHANGE_NICKNAME",
         code::UPDATE_PRIVATE_INFO => "UPDATE_PRIVATE_INFO",
+        code::BUY_GOODS => "BUY_GOODS",
+        code::CHANGE_PLACE_GOODS => "CHANGE_PLACE_GOODS",
+        code::ITEM_STRENGTHEN => "ITEM_STRENGTHEN",
         code::GRID_GOODS => "GRID_GOODS",
         code::GRID_PROP => "GRID_PROP",
         code::PROP_USE => "PROP_USE",

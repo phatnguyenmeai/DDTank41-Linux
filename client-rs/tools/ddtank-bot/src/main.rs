@@ -5,8 +5,8 @@ use ddtank_net::{GameConnection, PortalClient, TransportMode};
 use ddtank_proto::{
     bomb_action, build_game_fire, build_game_load_progress, build_room_create,
     build_room_list_request, build_room_start, build_scene_chat, code, code_name,
-    parse_battle_event, parse_login_response, parse_room_event, parse_scene_chat, BattleEvent,
-    PackageOut, RoomEvent,
+    parse_battle_event, parse_grid_goods, parse_login_response, parse_private_info,
+    parse_room_event, parse_scene_chat, BattleEvent, PackageOut, RoomEvent,
 };
 use tokio::time::Instant;
 use tracing::{error, info, warn};
@@ -357,6 +357,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     info!("<- GAME_CMD sub={sub}");
                 }
                 Err(e) => warn!("GAME_CMD parse error: {e}"),
+            },
+            code::GRID_GOODS => match parse_grid_goods(&mut pkt) {
+                Ok(inv) => {
+                    let non_empty = inv.slots.iter().filter(|(_, it)| it.is_some()).count();
+                    info!(
+                        "<- GRID_GOODS bag={} slots={} ({} items)",
+                        inv.bag_type,
+                        inv.slots.len(),
+                        non_empty
+                    );
+                    for (slot, it) in inv.slots.iter().filter_map(|(s, o)| o.as_ref().map(|i| (s, i))).take(4) {
+                        info!(
+                            "   [slot {slot}] tpl={} +{} x{}",
+                            it.template_id, it.strengthen_level, it.count
+                        );
+                    }
+                }
+                Err(e) => warn!("GRID_GOODS parse error: {e}"),
+            },
+            code::UPDATE_PRIVATE_INFO => match parse_private_info(&mut pkt) {
+                Ok(w) => info!(
+                    "<- PRIVATE_INFO gold={} money={} medal={} gift={}",
+                    w.gold, w.money, w.medal, w.gift_token
+                ),
+                Err(e) => warn!("PRIVATE_INFO parse error: {e}"),
             },
             code::SCENE_CHAT => match parse_scene_chat(&mut pkt) {
                 Ok(m) => info!("<- CHAT [ch={}] {}: {}", m.channel, m.sender, m.text),

@@ -1,6 +1,7 @@
 pub mod battle;
 pub mod cipher;
 pub mod codes;
+pub mod inventory;
 pub mod login;
 pub mod packet;
 pub mod room;
@@ -15,6 +16,10 @@ pub use battle::{
 };
 pub use cipher::{CipherState, DEFAULT_KEY};
 pub use codes::{code, code_name};
+pub use inventory::{
+    bag_type, build_buy_goods, build_change_item_place, build_item_strengthen, parse_grid_goods,
+    parse_private_info, InventoryItem, InventoryUpdate, PrivateInfoUpdate,
+};
 pub use login::{
     build_http_login_param, build_login_packet, parse_login_response, LoginSummary, CLIENT_VERSION,
 };

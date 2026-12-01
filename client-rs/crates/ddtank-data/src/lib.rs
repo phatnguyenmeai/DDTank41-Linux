@@ -77,32 +77,50 @@ pub struct BallInfo {
     pub bomb_sound: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShopItem {
+    pub id: i32,
+    pub shop_id: i32,
+    pub template_id: i32,
+    pub buy_type: i32,
+    pub a_unit: i32,
+    /// Currency type: `-1` = Xu (Money), `-2` = Vàng (Gold), `-3` = Huân chương, `-4` = Lễ kim.
+    pub a_price1: i32,
+    pub a_value1: i32,
+    pub b_unit: i32,
+    pub b_price1: i32,
+    pub b_value1: i32,
+}
+
 /// Static game data loaded from `Tank.Web`'s `/Request/*.xml` endpoints.
 #[derive(Debug, Default, Clone)]
 pub struct GameData {
     pub items: HashMap<i32, ItemTemplate>,
     pub maps: HashMap<i32, MapInfo>,
     pub balls: HashMap<i32, BallInfo>,
+    pub shop_items: Vec<ShopItem>,
 }
 
 impl GameData {
     /// Fetches (or loads from `cache_dir` if present) `TemplateAllList.xml`,
-    /// `LoadMapsItems.xml`, and `BallList.xml` from `base_url`.
+    /// `LoadMapsItems.xml`, `BallList.xml`, and `ShopItemList.xml` from `base_url`.
     pub async fn load_from_server(
         base_url: &Url,
         cache_dir: Option<&Path>,
     ) -> Result<Self, DataError> {
         let http = Client::new();
-        let (items_xml, maps_xml, balls_xml) = tokio::try_join!(
+        let (items_xml, maps_xml, balls_xml, shop_xml) = tokio::try_join!(
             fetch_xml(&http, base_url, "Request/TemplateAllList.xml", cache_dir),
             fetch_xml(&http, base_url, "Request/LoadMapsItems.xml", cache_dir),
             fetch_xml(&http, base_url, "Request/BallList.xml", cache_dir),
+            fetch_xml(&http, base_url, "Request/ShopItemList.xml", cache_dir),
         )?;
 
         Ok(Self {
             items: parse_items(&items_xml)?,
             maps: parse_maps(&maps_xml)?,
             balls: parse_balls(&balls_xml)?,
+            shop_items: parse_shop_items(&shop_xml)?,
         })
     }
 }
@@ -338,6 +356,55 @@ pub fn parse_balls(xml: &str) -> Result<HashMap<i32, BallInfo>, DataError> {
     Ok(map)
 }
 
+pub fn parse_shop_items(xml: &str) -> Result<Vec<ShopItem>, DataError> {
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.name().as_ref() == b"Item" => {
+                let mut s = ShopItem {
+                    id: 0,
+                    shop_id: 0,
+                    template_id: 0,
+                    buy_type: 0,
+                    a_unit: 0,
+                    a_price1: 0,
+                    a_value1: 0,
+                    b_unit: 0,
+                    b_price1: 0,
+                    b_value1: 0,
+                };
+                for attr in e.attributes().flatten() {
+                    let v = attr.unescape_value().unwrap_or_default();
+                    match attr.key.as_ref() {
+                        b"ID" => s.id = v.parse().unwrap_or(0),
+                        b"ShopID" => s.shop_id = v.parse().unwrap_or(0),
+                        b"TemplateID" => s.template_id = v.parse().unwrap_or(0),
+                        b"BuyType" => s.buy_type = v.parse().unwrap_or(0),
+                        b"AUnit" => s.a_unit = v.parse().unwrap_or(0),
+                        b"APrice1" => s.a_price1 = v.parse().unwrap_or(0),
+                        b"AValue1" => s.a_value1 = v.parse().unwrap_or(0),
+                        b"BUnit" => s.b_unit = v.parse().unwrap_or(0),
+                        b"BPrice1" => s.b_price1 = v.parse().unwrap_or(0),
+                        b"BValue1" => s.b_value1 = v.parse().unwrap_or(0),
+                        _ => {}
+                    }
+                }
+                if s.id != 0 && s.template_id != 0 && s.a_value1 > 0 {
+                    out.push(s);
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(DataError::Xml(e.to_string())),
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,13 +432,15 @@ mod tests {
         let url = Url::parse("http://127.0.0.1:16200/").unwrap();
         let data = GameData::load_from_server(&url, None).await.unwrap();
         println!(
-            "Loaded from live server: {} items, {} maps, {} balls",
+            "Loaded from live server: {} items, {} maps, {} balls, {} shop items",
             data.items.len(),
             data.maps.len(),
-            data.balls.len()
+            data.balls.len(),
+            data.shop_items.len()
         );
         assert!(data.items.len() > 1000);
         assert!(data.maps.len() > 50);
         assert!(data.balls.len() > 50);
+        assert!(data.shop_items.len() > 100);
     }
 }
