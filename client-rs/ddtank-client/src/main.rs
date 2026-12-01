@@ -14,11 +14,12 @@ use ddtank_net::{HttpLoginInfo, ServerEntry, TransportMode};
 use ddtank_proto::{BattleEvent, ChatMessage, LoginSummary, RoomEvent, RoomPlayer, RoomSummary};
 use eframe::egui;
 
-use crate::avatar::{AvatarCache, IconCache, MapThumbCache, NpcSpriteCache};
+use crate::avatar::{AvatarCache, IconCache, MapThumbCache};
 use crate::battle::BattleState;
 use crate::config::{ClientConfig, SavedTransport};
 use crate::inventory::InventoryState;
 use crate::social::SocialState;
+use crate::ui_assets::{paint_symbol, AnimCache, CraterCache, UiAtlasCache};
 use crate::worker::{NetCommand, NetEvent, NetWorker, RgbaBitmap};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,7 +88,9 @@ struct DdtankApp {
     avatars: AvatarCache,
     icons: IconCache,
     map_thumbs: MapThumbCache,
-    npcs: NpcSpriteCache,
+    ui_atlas: UiAtlasCache,
+    anims: AnimCache,
+    craters: CraterCache,
     battle: BattleState,
     packet_log: VecDeque<String>,
 }
@@ -175,7 +178,9 @@ impl DdtankApp {
             avatars: AvatarCache::default(),
             icons: IconCache::default(),
             map_thumbs: MapThumbCache::default(),
-            npcs: NpcSpriteCache::default(),
+            ui_atlas: UiAtlasCache::default(),
+            anims: AnimCache::default(),
+            craters: CraterCache::default(),
             battle: BattleState::default(),
             packet_log: VecDeque::with_capacity(200),
         }
@@ -245,8 +250,18 @@ impl DdtankApp {
                 NetEvent::MapThumbLoaded { map_id, bitmap } => {
                     self.map_thumbs.insert_bitmap(map_id, bitmap);
                 }
-                NetEvent::NpcSpriteLoaded { model_id, bitmap } => {
-                    self.npcs.insert_bitmap(model_id, bitmap);
+                NetEvent::UiAtlasLoaded(map) => {
+                    self.ui_atlas.insert_batch(map);
+                }
+                NetEvent::CombatAnimLoaded { key, frames } => {
+                    self.anims.insert_frames(key, frames);
+                }
+                NetEvent::CraterLoaded {
+                    crater_id,
+                    crater,
+                    brink,
+                } => {
+                    self.craters.insert(crater_id, crater, brink);
                 }
                 NetEvent::HallBgLoaded(bitmap) => {
                     self.hall_bg_pending = Some(bitmap);
@@ -372,7 +387,14 @@ impl DdtankApp {
                         _ => {}
                     }
                     let my_id = self.http_info.as_ref().map(|i| i.player_id);
-                    self.battle.apply_event(evt, my_id, self.game_data.as_ref());
+                    self.battle.apply_event(
+                        evt,
+                        my_id,
+                        self.game_data.as_ref(),
+                        &self.worker,
+                        &mut self.anims,
+                        &mut self.craters,
+                    );
                     if self.battle.game_over {
                         self.status = "Trận đấu kết thúc! Hãy lật thẻ nhận thưởng rồi quay lại phòng chờ.".into();
                     }
@@ -700,6 +722,30 @@ impl DdtankApp {
     }
 
     fn ui_rooms_modal_body(&mut self, ui: &mut egui::Ui) {
+        let raw_modal = ui.available_rect_before_wrap();
+        let modal_rect = egui::Rect::from_min_size(
+            raw_modal.min,
+            egui::Vec2::new(raw_modal.width(), raw_modal.height().min(365.0)),
+        );
+        let bg_sym = if self.hall_type == 2 {
+            "asset.DungeonList.DungeonListBG"
+        } else {
+            "asset.roomList.bg_01"
+        };
+        if paint_symbol(
+            ui.painter(),
+            &self.ui_atlas,
+            bg_sym,
+            modal_rect,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 165),
+        ) {
+            ui.painter().rect_filled(
+                modal_rect,
+                6.0,
+                egui::Color32::from_rgba_unmultiplied(14, 20, 34, 130),
+            );
+        }
+
         ui.horizontal(|ui| {
             ui.strong("Khu vực:");
             if ui.selectable_label(self.hall_type == 1, "⚔ Chiến đấu (PvP)").clicked() {
@@ -766,10 +812,25 @@ impl DdtankApp {
                                             ui.image((tex.id(), egui::Vec2::new(64.0, 40.0)));
                                         }
                                         ui.vertical(|ui| {
-                                            ui.strong(
-                                                egui::RichText::new(format!("#{} {}", r.room_id, r.name))
+                                            ui.horizontal(|ui| {
+                                                if r.need_password {
+                                                    if let Some(lock_tex) =
+                                                        self.ui_atlas.get("asset.roomList.lock")
+                                                    {
+                                                        ui.image((
+                                                            lock_tex.id(),
+                                                            egui::Vec2::new(14.0, 14.0),
+                                                        ));
+                                                    }
+                                                }
+                                                ui.strong(
+                                                    egui::RichText::new(format!(
+                                                        "#{} {}",
+                                                        r.room_id, r.name
+                                                    ))
                                                     .color(egui::Color32::from_rgb(255, 232, 150)),
-                                            );
+                                                );
+                                            });
                                             let (st_text, st_col) = if r.is_playing {
                                                 ("Đang đấu", egui::Color32::from_rgb(255, 165, 80))
                                             } else {
@@ -939,9 +1000,9 @@ impl DdtankApp {
                     });
             });
 
-        // Bottom-right Quick Action Dock
+        // Bottom-right Quick Action Dock with toolbar.swf icons
         egui::Area::new(egui::Id::new("hall_dock_hud"))
-            .fixed_pos(egui::Pos2::new(rect.right() - 385.0, rect.bottom() - 48.0))
+            .fixed_pos(egui::Pos2::new(rect.right() - 415.0, rect.bottom() - 50.0))
             .show(ctx, |ui| {
                 egui::Frame::window(ui.style())
                     .inner_margin(egui::Margin::same(6))
@@ -950,11 +1011,31 @@ impl DdtankApp {
                             if ui.button("🎒 Túi đồ").clicked() {
                                 self.active_modal = Some(LobbyTab::Bag);
                             }
-                            if ui.button("✉ Hòm thư").clicked() {
+                            let mail_btn = if let Some(tex) =
+                                self.ui_atlas.get("asset.toolbar.emailBtnAsset2")
+                            {
+                                egui::Button::image_and_text(
+                                    (tex.id(), egui::Vec2::splat(16.0)),
+                                    "Hòm thư",
+                                )
+                            } else {
+                                egui::Button::new("✉ Hòm thư")
+                            };
+                            if ui.add(mail_btn).clicked() {
                                 self.worker.send(NetCommand::RefreshMail);
                                 self.active_modal = Some(LobbyTab::Mail);
                             }
-                            if ui.button("📜 Nhiệm vụ").clicked() {
+                            let quest_btn = if let Some(tex) =
+                                self.ui_atlas.get("asset.toolbar.tasklBtnAsset2")
+                            {
+                                egui::Button::image_and_text(
+                                    (tex.id(), egui::Vec2::splat(16.0)),
+                                    "Nhiệm vụ",
+                                )
+                            } else {
+                                egui::Button::new("📜 Nhiệm vụ")
+                            };
+                            if ui.add(quest_btn).clicked() {
                                 self.active_modal = Some(LobbyTab::Quests);
                             }
                             if ui.button("⚔ PvP").clicked() {
@@ -995,39 +1076,48 @@ impl DdtankApp {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .fixed_size(egui::Vec2::new(720.0, 410.0))
-                .show(ctx, |ui| match tab {
-                    LobbyTab::Rooms => self.ui_rooms_modal_body(ui),
-                    LobbyTab::Bag => self.inventory.ui_bag(
-                        ui,
-                        &self.worker,
-                        self.game_data.as_ref(),
-                        self.player.as_ref(),
-                        &mut self.avatars,
-                        &mut self.icons,
-                        male,
-                    ),
-                    LobbyTab::Shop => self.inventory.ui_shop(
-                        ui,
-                        &self.worker,
-                        self.game_data.as_ref(),
-                        self.player.as_ref(),
-                        &mut self.avatars,
-                        &mut self.icons,
-                        male,
-                    ),
-                    LobbyTab::Forge => self.inventory.ui_forge(
-                        ui,
-                        &self.worker,
-                        self.game_data.as_ref(),
-                        &mut self.icons,
-                        male,
-                    ),
-                    LobbyTab::Mail => self.social.ui_mail(ui, &self.worker),
-                    LobbyTab::Quests => {
-                        self.social.ui_quests(ui, &self.worker, self.game_data.as_ref())
+                .show(ctx, |ui| {
+                    ui.set_min_size(egui::Vec2::new(710.0, 376.0));
+                    match tab {
+                        LobbyTab::Rooms => self.ui_rooms_modal_body(ui),
+                        LobbyTab::Bag => self.inventory.ui_bag(
+                            ui,
+                            &self.worker,
+                            self.game_data.as_ref(),
+                            self.player.as_ref(),
+                            &mut self.avatars,
+                            &mut self.icons,
+                            &self.ui_atlas,
+                            male,
+                        ),
+                        LobbyTab::Shop => self.inventory.ui_shop(
+                            ui,
+                            &self.worker,
+                            self.game_data.as_ref(),
+                            self.player.as_ref(),
+                            &mut self.avatars,
+                            &mut self.icons,
+                            &self.ui_atlas,
+                            male,
+                        ),
+                        LobbyTab::Forge => self.inventory.ui_forge(
+                            ui,
+                            &self.worker,
+                            self.game_data.as_ref(),
+                            &mut self.icons,
+                            &self.ui_atlas,
+                            male,
+                        ),
+                        LobbyTab::Mail => self.social.ui_mail(ui, &self.worker, &self.ui_atlas),
+                        LobbyTab::Quests => self.social.ui_quests(
+                            ui,
+                            &self.worker,
+                            self.game_data.as_ref(),
+                            &self.ui_atlas,
+                        ),
                     }
                 });
-            if !open {
+            if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.active_modal = None;
             }
         }
@@ -1064,9 +1154,9 @@ impl DdtankApp {
                     });
 
                 ui.add_space(8.0);
-                // 2-column Gunny Waiting Room: Left = Team Slot Grid, Right = Map Preview + Setup + Chat + Start
+                // 2-column Gunny Waiting Room with room.swf player cards & map panel backdrops
                 ui.horizontal_top(|ui| {
-                    // Left column: 4 team slots (2x2 Gunny cards)
+                    // Left column: 4 team slots (2x2 Gunny cards skinned with room.swf)
                     ui.vertical(|ui| {
                         ui.set_width(530.0);
                         let players_snapshot = self.room_players.clone();
@@ -1078,35 +1168,80 @@ impl DdtankApp {
                                     let player_opt = players_snapshot
                                         .iter()
                                         .find(|p| p.slot as usize == slot_idx);
-                                    egui::Frame::window(ui.style())
-                                        .inner_margin(egui::Margin::same(10))
-                                        .show(ui, |ui| {
-                                            ui.set_min_size(egui::Vec2::new(242.0, 118.0));
-                                            if let Some(p) = player_opt {
-                                                let st = self
-                                                    .room_states
-                                                    .get(slot_idx)
-                                                    .copied()
-                                                    .unwrap_or(0);
-                                                let (st_text, st_col) = match st {
-                                                    2 => ("★ Chủ phòng", egui::Color32::from_rgb(255, 224, 100)),
-                                                    1 => ("✔ Sẵn sàng", egui::Color32::from_rgb(90, 235, 120)),
-                                                    _ => ("Chưa sẵn sàng", egui::Color32::from_rgb(190, 195, 210)),
-                                                };
-                                                let team_col = if p.team == 1 {
-                                                    egui::Color32::from_rgb(95, 185, 255)
-                                                } else {
-                                                    egui::Color32::from_rgb(255, 110, 110)
-                                                };
-                                                ui.horizontal(|ui| {
-                                                    if let Some(tex) = self.avatars.get_or_request(
-                                                        &p.style,
-                                                        p.sex,
-                                                        &self.worker,
-                                                    ) {
-                                                        ui.image((tex.id(), egui::Vec2::new(66.0, 82.0)));
-                                                    }
-                                                    ui.vertical(|ui| {
+                                    let card_sym = match player_opt {
+                                        Some(_) if is_pve => "asset.room.view.roomPlayerItemYellowBGAsset",
+                                        Some(p) if p.team == 1 => "asset.room.view.roomPlayerItemBlueBGAsset",
+                                        Some(_) => "asset.room.view.roomPlayerItemRedBGAsset",
+                                        None => "asset.room.view.roomPlayerItemWaitBGAsset",
+                                    };
+                                    let card_pos = ui.cursor().min;
+                                    let card_bg_rect = egui::Rect::from_min_size(
+                                        card_pos,
+                                        egui::Vec2::new(260.0, 138.0),
+                                    );
+                                    let has_card_art = paint_symbol(
+                                        ui.painter(),
+                                        &self.ui_atlas,
+                                        card_sym,
+                                        card_bg_rect,
+                                        egui::Color32::WHITE,
+                                    );
+                                    let card_frame = if has_card_art {
+                                        egui::Frame::NONE
+                                            .fill(egui::Color32::from_rgba_unmultiplied(12, 18, 32, 95))
+                                            .corner_radius(egui::CornerRadius::same(8))
+                                            .inner_margin(egui::Margin::same(10))
+                                    } else {
+                                        egui::Frame::window(ui.style())
+                                            .inner_margin(egui::Margin::same(10))
+                                    };
+                                    card_frame.show(ui, |ui| {
+                                        ui.set_min_size(egui::Vec2::new(240.0, 118.0));
+                                        if let Some(p) = player_opt {
+                                            let st = self
+                                                .room_states
+                                                .get(slot_idx)
+                                                .copied()
+                                                .unwrap_or(0);
+                                            let (st_text, st_col) = match st {
+                                                2 => ("★ Chủ phòng", egui::Color32::from_rgb(255, 224, 100)),
+                                                1 => ("✔ Sẵn sàng", egui::Color32::from_rgb(90, 235, 120)),
+                                                _ => ("Chưa sẵn sàng", egui::Color32::from_rgb(215, 220, 235)),
+                                            };
+                                            let team_col = if p.team == 1 {
+                                                egui::Color32::from_rgb(130, 210, 255)
+                                            } else {
+                                                egui::Color32::from_rgb(255, 130, 130)
+                                            };
+                                            ui.horizontal(|ui| {
+                                                if let Some(tex) = self.avatars.get_or_request(
+                                                    &p.style,
+                                                    p.sex,
+                                                    &self.worker,
+                                                ) {
+                                                    ui.image((tex.id(), egui::Vec2::new(66.0, 82.0)));
+                                                }
+                                                ui.vertical(|ui| {
+                                                    ui.horizontal(|ui| {
+                                                        if st == 2 {
+                                                            if let Some(host_tex) = self.ui_atlas.get(
+                                                                "asset.room.view.roomPlayerItemHostAsset",
+                                                            ) {
+                                                                ui.image((
+                                                                    host_tex.id(),
+                                                                    egui::Vec2::new(22.0, 16.0),
+                                                                ));
+                                                            }
+                                                        } else if st == 1 {
+                                                            if let Some(rdy_tex) = self.ui_atlas.get(
+                                                                "asset.room.view.roomPlayerItemReadyIconAsset",
+                                                            ) {
+                                                                ui.image((
+                                                                    rdy_tex.id(),
+                                                                    egui::Vec2::new(22.0, 16.0),
+                                                                ));
+                                                            }
+                                                        }
                                                         ui.strong(
                                                             egui::RichText::new(format!(
                                                                 "{} (Lv.{})",
@@ -1115,23 +1250,30 @@ impl DdtankApp {
                                                             .size(14.0)
                                                             .color(egui::Color32::WHITE),
                                                         );
-                                                        ui.colored_label(
-                                                            team_col,
-                                                            format!("Đội {} · Ô {}", p.team, slot_idx + 1),
-                                                        );
-                                                        ui.colored_label(st_col, st_text);
-                                                        ui.small(format!(
-                                                            "VIP {} · Vũ khí #{}",
-                                                            p.vip_level, p.weapon_template_id
-                                                        ));
                                                     });
+                                                    ui.colored_label(
+                                                        team_col,
+                                                        format!("Đội {} · Ô {}", p.team, slot_idx + 1),
+                                                    );
+                                                    ui.colored_label(st_col, st_text);
+                                                    ui.small(format!(
+                                                        "VIP {} · Vũ khí #{}",
+                                                        p.vip_level, p.weapon_template_id
+                                                    ));
                                                 });
-                                            } else {
-                                                ui.centered_and_justified(|ui| {
-                                                    ui.small(format!("[ Ô trống #{} ]", slot_idx + 1));
-                                                });
-                                            }
-                                        });
+                                            });
+                                        } else {
+                                            ui.centered_and_justified(|ui| {
+                                                ui.small(
+                                                    egui::RichText::new(format!(
+                                                        "[ Ô trống #{} ]",
+                                                        slot_idx + 1
+                                                    ))
+                                                    .color(egui::Color32::from_rgb(235, 235, 240)),
+                                                );
+                                            });
+                                        }
+                                    });
                                     if slot_idx % 2 == 1 {
                                         ui.end_row();
                                     }
@@ -1144,7 +1286,24 @@ impl DdtankApp {
                     // Right column: Map/Dungeon Preview + Setup + Chat + Big Start Button
                     ui.vertical(|ui| {
                         ui.set_width(370.0);
+                        let map_panel_sym = if is_pve {
+                            "asset.room.selectDungeonAsset"
+                        } else {
+                            "asset.room.view.bigMapInfoPanel.mathRoomBigMapInfoPanelBgAsset"
+                        };
+                        let map_panel_rect = egui::Rect::from_min_size(
+                            ui.cursor().min,
+                            egui::Vec2::new(342.0, 88.0),
+                        );
+                        paint_symbol(
+                            ui.painter(),
+                            &self.ui_atlas,
+                            map_panel_sym,
+                            map_panel_rect,
+                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 195),
+                        );
                         egui::Frame::window(ui.style())
+                            .fill(egui::Color32::from_rgba_unmultiplied(18, 26, 44, 175))
                             .inner_margin(egui::Margin::same(10))
                             .show(ui, |ui| {
                                 const DUNGEONS: &[(i32, &str, i32)] = &[
@@ -1304,7 +1463,8 @@ impl eframe::App for DdtankApp {
         self.avatars.sync(ctx);
         self.icons.sync(ctx);
         self.map_thumbs.sync(ctx);
-        self.npcs.sync(ctx);
+        self.ui_atlas.sync(ctx);
+        self.anims.sync(ctx);
         if let Some(bmp) = self.hall_bg_pending.take() {
             let ci = egui::ColorImage::from_rgba_unmultiplied(
                 [bmp.width as usize, bmp.height as usize],
@@ -1385,7 +1545,8 @@ impl eframe::App for DdtankApp {
                         self.game_data.as_ref(),
                         &mut self.avatars,
                         &mut self.icons,
-                        &mut self.npcs,
+                        &self.ui_atlas,
+                        &mut self.anims,
                     ) {
                         self.screen = Screen::Room;
                         if self.audio.current_bgm() != Some("062") {

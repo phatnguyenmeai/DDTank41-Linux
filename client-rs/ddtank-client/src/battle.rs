@@ -7,7 +7,8 @@ use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, RichText, Stroke, TextureHandle, TextureOptions, Vec2,
 };
 
-use crate::avatar::{AvatarCache, IconCache, NpcSpriteCache};
+use crate::avatar::{AvatarCache, IconCache};
+use crate::ui_assets::{paint_symbol, AnimCache, CraterAsset, CraterCache, UiAtlasCache};
 use crate::worker::{NetCommand, NetWorker, RgbaBitmap};
 
 #[derive(Debug, Clone)]
@@ -41,6 +42,7 @@ struct ShotVisual {
     duration_s: f32,
     started_at: Instant,
     radii: f32,
+    blast_key: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -82,6 +84,8 @@ pub struct BattleState {
     craters: Vec<(f32, f32, f32)>,
     shots: Vec<ShotVisual>,
     popups: Vec<DamagePopup>,
+    pow_fx_started_at: Option<Instant>,
+    started_at: Instant,
     // Smooth 2D camera (horizontal pan in world coordinates)
     cam_x: f32,
     cam_manual_until: Option<Instant>,
@@ -123,6 +127,8 @@ impl Default for BattleState {
             craters: Vec::new(),
             shots: Vec::new(),
             popups: Vec::new(),
+            pow_fx_started_at: None,
+            started_at: Instant::now(),
             cam_x: 0.0,
             cam_manual_until: None,
             aim_angle: 45,
@@ -183,12 +189,83 @@ impl BattleState {
         }
     }
 
-    /// Carves a circular crater directly out of the CPU `fore.png` RGBA alpha channel.
-    fn carve_crater(&mut self, cx: f32, cy: f32, radius: f32) {
+    /// Carves a crater out of the CPU `fore.png` buffer using real `crater.png` + `craterbrink.png` when available,
+    /// falling back to a circular hole otherwise.
+    fn carve_crater(&mut self, cx: f32, cy: f32, radius: f32, asset: Option<&CraterAsset>) {
         let Some(fore) = self.fore_bitmap.as_mut() else {
             self.craters.push((cx, cy, radius));
             return;
         };
+        let fw = fore.width as i32;
+        let fh = fore.height as i32;
+
+        if let Some(ca) = asset {
+            // 1) Carve jagged alpha mask from crater.png
+            let cw = ca.crater.width as i32;
+            let ch = ca.crater.height as i32;
+            let ox = cx.round() as i32 - cw / 2;
+            let oy = cy.round() as i32 - ch / 2;
+            for sy in 0..ch {
+                let dy = oy + sy;
+                if dy < 0 || dy >= fh {
+                    continue;
+                }
+                for sx in 0..cw {
+                    let dx = ox + sx;
+                    if dx < 0 || dx >= fw {
+                        continue;
+                    }
+                    let s_idx = (sy * cw + sx) as usize * 4;
+                    if s_idx + 3 < ca.crater.pixels.len() && ca.crater.pixels[s_idx + 3] > 128 {
+                        let d_idx = (dy * fw + dx) as usize * 4;
+                        if d_idx + 3 < fore.pixels.len() {
+                            fore.pixels[d_idx + 3] = 0;
+                        }
+                    }
+                }
+            }
+            // 2) Stamp charred craterbrink.png onto remaining opaque foreground terrain pixels
+            if let Some(brink) = &ca.brink {
+                let bw = brink.width as i32;
+                let bh = brink.height as i32;
+                let bx0 = cx.round() as i32 - bw / 2;
+                let by0 = cy.round() as i32 - bh / 2;
+                for sy in 0..bh {
+                    let dy = by0 + sy;
+                    if dy < 0 || dy >= fh {
+                        continue;
+                    }
+                    for sx in 0..bw {
+                        let dx = bx0 + sx;
+                        if dx < 0 || dx >= fw {
+                            continue;
+                        }
+                        let d_idx = (dy * fw + dx) as usize * 4;
+                        if d_idx + 3 >= fore.pixels.len() || fore.pixels[d_idx + 3] == 0 {
+                            continue;
+                        }
+                        let s_idx = (sy * bw + sx) as usize * 4;
+                        if s_idx + 3 >= brink.pixels.len() {
+                            continue;
+                        }
+                        let sa = brink.pixels[s_idx + 3] as u32;
+                        if sa == 0 {
+                            continue;
+                        }
+                        let inv = 255 - sa;
+                        for c in 0..3 {
+                            let sc = brink.pixels[s_idx + c] as u32;
+                            let dc = fore.pixels[d_idx + c] as u32;
+                            fore.pixels[d_idx + c] = ((sc * sa + dc * inv) / 255) as u8;
+                        }
+                    }
+                }
+            }
+            self.fore_dirty = true;
+            return;
+        }
+
+        // Circular fallback
         let r = radius.max(12.0);
         let r2 = r * r;
         let x0 = ((cx - r).floor() as i32).max(0) as u32;
@@ -249,6 +326,9 @@ impl BattleState {
         evt: BattleEvent,
         my_player_id: Option<i32>,
         game_data: Option<&GameData>,
+        worker: &NetWorker,
+        anims: &mut AnimCache,
+        crater_cache: &mut CraterCache,
     ) {
         match evt {
             BattleEvent::GameCreate { players, .. } => {
@@ -267,6 +347,7 @@ impl BattleState {
                 self.fore_bitmap = None;
                 self.mission_banner = None;
                 self.speech_bubbles.clear();
+                self.pow_fx_started_at = None;
                 self.last_power = None;
                 self.cam_x = 0.0;
                 for p in players {
@@ -401,6 +482,9 @@ impl BattleState {
             }
             BattleEvent::Dander { living_id, dander } => {
                 if let Some(f) = self.fighters.get_mut(&living_id) {
+                    if f.dander >= 200 && dander == 0 {
+                        self.pow_fx_started_at = Some(Instant::now());
+                    }
                     f.dander = dander;
                 }
             }
@@ -426,6 +510,24 @@ impl BattleState {
             } => {
                 self.wind = wind;
                 for b in bombs {
+                    let ball_info = game_data.and_then(|d| d.balls.get(&b.ball_id));
+                    let blast_id = ball_info
+                        .map(|bi| bi.bomb_particle.trim())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("50");
+                    let blast_key = format!("blast:{blast_id}");
+                    anims.request_once(
+                        &blast_key,
+                        format!("resource/image/bomb/bullet/bullet{blast_id}.swf"),
+                        format!("cache/combat/bullet{blast_id}.swf"),
+                        false,
+                        worker,
+                    );
+                    let crater_id = ball_info
+                        .map(|bi| bi.crater.trim())
+                        .filter(|s| !s.is_empty() && *s != "0")
+                        .unwrap_or("50");
+
                     let mut impact = None;
                     let mut max_ms = 800;
                     for act in &b.actions {
@@ -434,10 +536,12 @@ impl BattleState {
                             bomb_action::BOMB => {
                                 impact = Some((act.p1 as f32, act.p2 as f32));
                                 if b.dig_map {
+                                    let ca = crater_cache.get_or_request(crater_id, worker);
                                     self.carve_crater(
                                         act.p1 as f32,
                                         act.p2 as f32,
                                         b.radii.max(20) as f32,
+                                        ca,
                                     );
                                 }
                             }
@@ -475,6 +579,7 @@ impl BattleState {
                         duration_s: (max_ms as f32 / 1000.0).clamp(0.4, 4.0),
                         started_at: Instant::now(),
                         radii: b.radii.max(20) as f32,
+                        blast_key: Some(blast_key),
                     });
                 }
                 let who = self
@@ -594,38 +699,51 @@ impl BattleState {
         }
     }
 
-    fn draw_angle_wheel(ui: &mut egui::Ui, angle: i32, dir: i32) {
-        let size = Vec2::splat(62.0);
+    fn draw_angle_wheel(ui: &mut egui::Ui, ui_atlas: &UiAtlasCache, angle: i32, dir: i32) {
+        let size = Vec2::splat(70.0);
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let p = ui.painter();
         let center = rect.center();
-        let r = 28.0;
-        p.circle_filled(center, r, Color32::from_rgb(18, 28, 48));
-        p.circle_stroke(center, r, Stroke::new(2.0_f32, Color32::from_rgb(212, 161, 67)));
-        // Horizon line
-        p.line_segment(
-            [Pos2::new(center.x - r + 4.0, center.y), Pos2::new(center.x + r - 4.0, center.y)],
-            Stroke::new(1.0_f32, Color32::from_rgb(90, 110, 145)),
-        );
+        let r = 30.0;
+
+        let drew_swf = paint_symbol(p, ui_atlas, "asset.game.angle.halfround", rect, Color32::WHITE);
+        paint_symbol(p, ui_atlas, "asset.game.angle.dail", rect.shrink(3.0), Color32::WHITE);
+        if !drew_swf {
+            p.circle_filled(center, r, Color32::from_rgb(18, 28, 48));
+            p.circle_stroke(center, r, Stroke::new(2.0_f32, Color32::from_rgb(212, 161, 67)));
+            p.line_segment(
+                [Pos2::new(center.x - r + 4.0, center.y), Pos2::new(center.x + r - 4.0, center.y)],
+                Stroke::new(1.0_f32, Color32::from_rgb(90, 110, 145)),
+            );
+        }
         // Aim needle
         let rad = (angle as f32).to_radians();
         let dir_f = if dir >= 0 { 1.0 } else { -1.0 };
         let tip = Pos2::new(
-            center.x + dir_f * rad.cos() * (r - 4.0),
-            center.y - rad.sin() * (r - 4.0),
+            center.x + dir_f * rad.cos() * (r - 3.0),
+            center.y - rad.sin() * (r - 3.0),
         );
-        p.line_segment([center, tip], Stroke::new(2.5_f32, Color32::from_rgb(255, 95, 70)));
-        p.circle_filled(center, 3.0, Color32::from_rgb(255, 224, 110));
+        p.line_segment([center, tip], Stroke::new(2.8_f32, Color32::from_rgb(255, 85, 60)));
+        if !paint_symbol(
+            p,
+            ui_atlas,
+            "asset.game.arrowCenterAsset",
+            Rect::from_center_size(center, Vec2::splat(11.0)),
+            Color32::WHITE,
+        ) {
+            p.circle_filled(center, 3.5, Color32::from_rgb(255, 224, 110));
+        }
         p.text(
-            Pos2::new(center.x, center.y + 13.0),
+            Pos2::new(center.x, center.y + 15.0),
             egui::Align2::CENTER_CENTER,
             format!("{angle}°"),
-            egui::FontId::proportional(12.0),
-            Color32::from_rgb(255, 232, 150),
+            egui::FontId::proportional(13.0),
+            Color32::from_rgb(255, 240, 160),
         );
     }
 
-    /// Renders the M11 Gunny battle screen. Returns `true` if the user clicked "Quay lại phòng chờ".
+    /// Renders the M14+M15 Gunny battle screen with real SWF HUD, projectiles, multi-frame explosions, POW & NPC animations.
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -634,20 +752,31 @@ impl BattleState {
         game_data: Option<&GameData>,
         avatars: &mut AvatarCache,
         icons: &mut IconCache,
-        npcs: &mut NpcSpriteCache,
+        ui_atlas: &UiAtlasCache,
+        anims: &mut AnimCache,
     ) -> bool {
         self.sync_textures(ctx);
 
         let now = Instant::now();
+        let battle_t = now.duration_since(self.started_at).as_secs_f32();
         self.shots
-            .retain(|s| now.duration_since(s.started_at).as_secs_f32() < s.duration_s + 0.5);
+            .retain(|s| now.duration_since(s.started_at).as_secs_f32() < s.duration_s + 0.85);
         self.popups
             .retain(|p| now.duration_since(p.started_at).as_secs_f32() < 1.8);
         self.speech_bubbles
             .retain(|_, (_, ts)| now.duration_since(*ts).as_secs_f32() < 4.0);
+        if self
+            .pow_fx_started_at
+            .is_some_and(|t| now.duration_since(t).as_secs_f32() >= 1.5)
+        {
+            self.pow_fx_started_at = None;
+        }
+        // Keep animating NPCs, shots, POW, popups, and turn timer smoothly
         if !self.shots.is_empty()
             || !self.popups.is_empty()
             || !self.speech_bubbles.is_empty()
+            || self.pow_fx_started_at.is_some()
+            || self.fighters.values().any(|f| f.is_npc && f.is_living)
             || self.charging
             || self.turn_deadline.is_some()
         {
@@ -656,7 +785,7 @@ impl BattleState {
 
         let mut return_to_room = false;
 
-        // Top Gunny Battle Bar: Map Name | Wind Compass | Timer | Turn Status
+        // Top Gunny Battle Bar with real `game.swf` Wind & Countdown badges
         ui.horizontal(|ui| {
             ui.strong(
                 RichText::new(format!("⚔ {}", self.map_name))
@@ -664,25 +793,36 @@ impl BattleState {
                     .color(Color32::from_rgb(255, 226, 120)),
             );
             ui.separator();
+            if let Some(tex) = ui_atlas.get("asset.game.vaneTitleAsset") {
+                ui.image((tex.id(), Vec2::new(27.0, 18.0)));
+            }
             let wind_dir = if self.wind > 0.05 {
-                format!("Gió: {:.1} →", self.wind.abs())
+                format!("{:.1} →", self.wind.abs())
             } else if self.wind < -0.05 {
-                format!("Gió: ← {:.1}", self.wind.abs())
+                format!("← {:.1}", self.wind.abs())
             } else {
-                "Gió: 0.0".into()
+                "0.0".into()
             };
-            ui.strong(RichText::new(wind_dir).color(Color32::from_rgb(130, 225, 255)));
+            ui.strong(RichText::new(wind_dir).size(14.0).color(Color32::from_rgb(130, 225, 255)));
             ui.separator();
             ui.label(format!("Lượt #{}", self.turn_index));
             if let Some(dl) = self.turn_deadline {
                 let rem = dl.saturating_duration_since(now).as_secs();
-                ui.separator();
+                let (c_rect, _) = ui.allocate_exact_size(Vec2::new(46.0, 28.0), egui::Sense::hover());
+                let cp = ui.painter();
+                paint_symbol(cp, ui_atlas, "asset.game.gameCountDown.bg", c_rect, Color32::WHITE);
                 let t_col = if rem <= 3 {
-                    Color32::from_rgb(255, 90, 90)
+                    Color32::from_rgb(255, 85, 85)
                 } else {
-                    Color32::from_rgb(255, 226, 110)
+                    Color32::from_rgb(255, 235, 135)
                 };
-                ui.strong(RichText::new(format!("⏱ {rem}s")).size(15.0).color(t_col));
+                cp.text(
+                    c_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    format!("{rem}s"),
+                    egui::FontId::proportional(14.0),
+                    t_col,
+                );
             }
             ui.separator();
             if self.game_over {
@@ -697,15 +837,25 @@ impl BattleState {
             }
         });
 
-        if let Some(banner) = &self.mission_banner {
-            ui.colored_label(Color32::from_rgb(255, 224, 120), banner);
-        }
-
-        // 2D Battle Canvas with Smooth Camera + Minimap
-        let canvas_h = (ui.available_height() - 125.0).max(330.0);
+        // 2D Battle Canvas with Smooth Camera + Screen Shake + Minimap
+        let canvas_h = (ui.available_height() - 122.0).max(340.0);
         let avail = Vec2::new(ui.available_width(), canvas_h);
         let (rect, _resp) = ui.allocate_exact_size(avail, egui::Sense::hover());
         let painter = ui.painter_at(rect);
+
+        // Subtle screen shake during POW or active explosion
+        let shake_offset = if let Some(pt) = self.pow_fx_started_at {
+            let age = now.duration_since(pt).as_secs_f32();
+            if age < 0.45 {
+                let amp = (1.0 - age / 0.45) * 6.0;
+                Vec2::new((age * 70.0).sin() * amp, (age * 55.0).cos() * amp)
+            } else {
+                Vec2::ZERO
+            }
+        } else {
+            Vec2::ZERO
+        };
+        let draw_rect = rect.translate(shake_offset);
 
         // Compute horizontal camera viewport in world coordinates
         let scale_y = rect.height() / self.map_h.max(1.0);
@@ -743,27 +893,27 @@ impl BattleState {
         let full_uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
 
         if let Some(back_tex) = &self.back_tex {
-            painter.image(back_tex.id(), rect, full_uv, Color32::WHITE);
+            painter.image(back_tex.id(), draw_rect, full_uv, Color32::WHITE);
         } else {
-            painter.rect_filled(rect, 4.0, Color32::from_rgb(24, 34, 52));
+            painter.rect_filled(draw_rect, 4.0, Color32::from_rgb(24, 34, 52));
         }
 
         let to_screen = |wx: f32, wy: f32| -> Pos2 {
             Pos2::new(
-                rect.left() + (wx - self.cam_x) * scale_y,
-                rect.top() + wy * scale_y,
+                draw_rect.left() + (wx - self.cam_x) * scale_y,
+                draw_rect.top() + wy * scale_y,
             )
         };
 
         if let Some(dead_tex) = &self.dead_tex {
-            painter.image(dead_tex.id(), rect, view_uv, Color32::WHITE);
+            painter.image(dead_tex.id(), draw_rect, view_uv, Color32::WHITE);
         }
         if let Some(fore_tex) = &self.fore_tex {
-            painter.image(fore_tex.id(), rect, view_uv, Color32::WHITE);
+            painter.image(fore_tex.id(), draw_rect, view_uv, Color32::WHITE);
         } else if self.dead_tex.is_none() {
-            let ground_y = rect.bottom() - rect.height() * 0.22;
+            let ground_y = draw_rect.bottom() - draw_rect.height() * 0.22;
             painter.rect_filled(
-                Rect::from_min_max(Pos2::new(rect.left(), ground_y), rect.max),
+                Rect::from_min_max(Pos2::new(draw_rect.left(), ground_y), draw_rect.max),
                 0.0,
                 Color32::from_rgb(48, 62, 54),
             );
@@ -776,7 +926,33 @@ impl BattleState {
             }
         }
 
-        // Fighters (paper-doll sprites for players, real SWF sprites for PvE NPCs!)
+        // PvE Mission Info Banner overlay inside top-left of canvas using `asset.game.missionInfoBG2Asset`
+        if let Some(banner) = &self.mission_banner {
+            let m_rect = Rect::from_min_size(
+                Pos2::new(rect.left() + 8.0, rect.top() + 8.0),
+                Vec2::new(415.0, 44.0),
+            );
+            if !paint_symbol(&painter, ui_atlas, "asset.game.missionInfoBG2Asset", m_rect, Color32::from_rgba_unmultiplied(255, 255, 255, 235)) {
+                painter.rect_filled(m_rect, 6.0, Color32::from_rgba_unmultiplied(16, 24, 42, 200));
+            }
+            let text_pos = Pos2::new(m_rect.left() + 12.0, m_rect.center().y + 3.0);
+            painter.text(
+                text_pos + Vec2::new(1.0, 1.0),
+                egui::Align2::LEFT_CENTER,
+                banner,
+                egui::FontId::proportional(11.5),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 210),
+            );
+            painter.text(
+                text_pos,
+                egui::Align2::LEFT_CENTER,
+                banner,
+                egui::FontId::proportional(11.5),
+                Color32::from_rgb(255, 236, 150),
+            );
+        }
+
+        // Fighters (paper-doll sprites + real tombstone for players, multi-frame SWF animations for PvE NPCs!)
         for f in self.fighters.values() {
             let pos = to_screen(f.x, f.y);
             let color = if !f.is_living {
@@ -796,49 +972,78 @@ impl BattleState {
             let mut drew_sprite = false;
             let mut sprite_top_offset = 24.0;
             if !f.is_npc {
-                if let Some(tex) = avatars.get_or_request(&f.style, f.sex, worker) {
-                    let sprite_h = 56.0;
-                    let sprite_w = sprite_h * (250.0 / 312.0);
+                if !f.is_living {
+                    let tomb_rect = Rect::from_min_size(
+                        Pos2::new(pos.x - 22.0, pos.y - 42.0),
+                        Vec2::new(44.0, 46.0),
+                    );
+                    if paint_symbol(&painter, ui_atlas, "asset.game.tombAsset", tomb_rect, Color32::WHITE) {
+                        drew_sprite = true;
+                        sprite_top_offset = 46.0;
+                    }
+                }
+                if !drew_sprite {
+                    if let Some(tex) = avatars.get_or_request(&f.style, f.sex, worker) {
+                        let sprite_h = 56.0;
+                        let sprite_w = sprite_h * (250.0 / 312.0);
+                        let sprite_rect = Rect::from_min_size(
+                            Pos2::new(pos.x - sprite_w * 0.5, pos.y - sprite_h + 6.0),
+                            Vec2::new(sprite_w, sprite_h),
+                        );
+                        let sprite_uv = if f.direction >= 0 {
+                            Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
+                        } else {
+                            Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0))
+                        };
+                        let tint = if f.is_living {
+                            Color32::WHITE
+                        } else {
+                            Color32::from_rgba_unmultiplied(150, 150, 150, 140)
+                        };
+                        painter.image(tex.id(), sprite_rect, sprite_uv, tint);
+                        drew_sprite = true;
+                        sprite_top_offset = 54.0;
+                    }
+                }
+            } else if !f.model_id.is_empty() {
+                let stem = f
+                    .model_id
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or(&f.model_id)
+                    .to_lowercase();
+                let key = format!("npc:{stem}");
+                anims.request_once(
+                    &key,
+                    format!("resource/image/game/living/{stem}.swf"),
+                    format!("cache/living/{stem}.swf"),
+                    false,
+                    worker,
+                );
+                let anim_phase = battle_t + (f.living_id as f32 * 0.37);
+                if let Some(tex) = anims.get_frame(&key, anim_phase, 6.0, true) {
+                    let sz = tex.size_vec2();
+                    let sprite_h = 54.0;
+                    let aspect = if sz.y > 0.0 { sz.x / sz.y } else { 1.0 };
+                    let sprite_w = (sprite_h * aspect).clamp(32.0, 96.0);
                     let sprite_rect = Rect::from_min_size(
                         Pos2::new(pos.x - sprite_w * 0.5, pos.y - sprite_h + 6.0),
                         Vec2::new(sprite_w, sprite_h),
                     );
                     let sprite_uv = if f.direction >= 0 {
-                        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
-                    } else {
                         Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0))
+                    } else {
+                        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
                     };
                     let tint = if f.is_living {
                         Color32::WHITE
                     } else {
-                        Color32::from_rgba_unmultiplied(150, 150, 150, 140)
+                        Color32::from_rgba_unmultiplied(140, 140, 140, 120)
                     };
                     painter.image(tex.id(), sprite_rect, sprite_uv, tint);
                     drew_sprite = true;
-                    sprite_top_offset = 54.0;
+                    sprite_top_offset = 52.0;
                 }
-            } else if let Some(tex) = npcs.get_or_request(&f.model_id, worker) {
-                let sz = tex.size_vec2();
-                let sprite_h = 54.0;
-                let aspect = if sz.y > 0.0 { sz.x / sz.y } else { 1.0 };
-                let sprite_w = (sprite_h * aspect).clamp(32.0, 96.0);
-                let sprite_rect = Rect::from_min_size(
-                    Pos2::new(pos.x - sprite_w * 0.5, pos.y - sprite_h + 6.0),
-                    Vec2::new(sprite_w, sprite_h),
-                );
-                let sprite_uv = if f.direction >= 0 {
-                    Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0))
-                } else {
-                    Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
-                };
-                let tint = if f.is_living {
-                    Color32::WHITE
-                } else {
-                    Color32::from_rgba_unmultiplied(140, 140, 140, 120)
-                };
-                painter.image(tex.id(), sprite_rect, sprite_uv, tint);
-                drew_sprite = true;
-                sprite_top_offset = 52.0;
             }
             if !drew_sprite {
                 painter.circle_filled(pos, if f.is_npc { 14.0 } else { 11.0 }, color);
@@ -896,39 +1101,114 @@ impl BattleState {
             }
         }
 
-        // Animated shots & multi-ring blasts
+        // Animated thrown projectiles (`skill/1.swf` + spark trail) & multi-frame SWF explosions (`bullet{id}.swf`)
         for s in &self.shots {
             let elapsed = now.duration_since(s.started_at).as_secs_f32();
-            let t = (elapsed / s.duration_s).clamp(0.0, 1.0);
-            let cur_pos = if let Some((ix, iy)) = s.impact {
-                let px = s.start_x + (ix - s.start_x) * t;
-                let arc_lift = 4.0 * t * (1.0 - t) * (-s.vy.abs().min(300.0) * 0.45);
-                let py = s.start_y + (iy - s.start_y) * t + arc_lift;
-                to_screen(px, py)
-            } else {
-                let px = s.start_x + s.vx * elapsed * 0.5;
-                let py = s.start_y + s.vy * elapsed * 0.5 + 180.0 * elapsed * elapsed;
-                to_screen(px, py)
+            let sample_pos = |dt: f32| -> Pos2 {
+                let t = (dt / s.duration_s).clamp(0.0, 1.0);
+                if let Some((ix, iy)) = s.impact {
+                    let px = s.start_x + (ix - s.start_x) * t;
+                    let arc_lift = 4.0 * t * (1.0 - t) * (-s.vy.abs().min(300.0) * 0.45);
+                    let py = s.start_y + (iy - s.start_y) * t + arc_lift;
+                    to_screen(px, py)
+                } else {
+                    let px = s.start_x + s.vx * dt * 0.5;
+                    let py = s.start_y + s.vy * dt * 0.5 + 180.0 * dt * dt;
+                    to_screen(px, py)
+                }
             };
 
             if elapsed <= s.duration_s {
-                painter.circle_filled(cur_pos, 7.0, Color32::from_rgba_unmultiplied(255, 190, 60, 120));
-                painter.circle_filled(cur_pos, 4.5, Color32::from_rgb(255, 240, 140));
+                // Glowing particle trail behind thrown object
+                for step in 1..=5 {
+                    let prev_t = (elapsed - step as f32 * 0.035).max(0.0);
+                    let p_pos = sample_pos(prev_t);
+                    let alpha = (210 - step * 35).max(30) as u8;
+                    let rad = (6.0 - step as f32 * 0.8).max(2.0);
+                    painter.circle_filled(
+                        p_pos,
+                        rad,
+                        Color32::from_rgba_unmultiplied(255, 200, 75, alpha),
+                    );
+                }
+                let cur_pos = sample_pos(elapsed);
+                if let Some(tex) = anims.get_frame("proj:default", elapsed, 14.0, true) {
+                    let pr = Rect::from_center_size(cur_pos, Vec2::splat(34.0));
+                    painter.image(tex.id(), pr, full_uv, Color32::WHITE);
+                } else {
+                    painter.circle_filled(
+                        cur_pos,
+                        7.0,
+                        Color32::from_rgba_unmultiplied(255, 190, 60, 120),
+                    );
+                    painter.circle_filled(cur_pos, 4.5, Color32::from_rgb(255, 240, 140));
+                }
             } else if let Some((ix, iy)) = s.impact {
-                let blast_t = (elapsed - s.duration_s) / 0.5;
+                let blast_age = elapsed - s.duration_s;
                 let center = to_screen(ix, iy);
-                let r = (s.radii * scale_y * (0.4 + blast_t)).max(8.0);
-                painter.circle_filled(
-                    center,
-                    r * 0.65,
-                    Color32::from_rgba_unmultiplied(255, 160, 50, ((1.0 - blast_t).max(0.0) * 140.0) as u8),
-                );
-                painter.circle_stroke(
-                    center,
-                    r,
-                    Stroke::new(2.5_f32, Color32::from_rgb(255, 140, 40)),
-                );
+                let mut drew_swf_blast = false;
+                if let Some(bk) = &s.blast_key {
+                    if let Some(tex) = anims.get_frame(bk, blast_age, 22.0, false) {
+                        let size = (s.radii * scale_y * 2.6).clamp(72.0, 180.0);
+                        let br = Rect::from_center_size(center, Vec2::splat(size));
+                        painter.image(tex.id(), br, full_uv, Color32::WHITE);
+                        drew_swf_blast = true;
+                    }
+                }
+                if !drew_swf_blast {
+                    let blast_t = (blast_age / 0.6).clamp(0.0, 1.0);
+                    let r = (s.radii * scale_y * (0.4 + blast_t)).max(8.0);
+                    painter.circle_filled(
+                        center,
+                        r * 0.65,
+                        Color32::from_rgba_unmultiplied(
+                            255,
+                            160,
+                            50,
+                            ((1.0 - blast_t) * 150.0) as u8,
+                        ),
+                    );
+                    painter.circle_stroke(
+                        center,
+                        r,
+                        Stroke::new(2.5_f32, Color32::from_rgb(255, 140, 40)),
+                    );
+                }
             }
+        }
+
+        // POW / Stunt SWF Effect & Cut-in Banner
+        if let Some(pt) = self.pow_fx_started_at {
+            let age = now.duration_since(pt).as_secs_f32();
+            if let Some(active) = self.fighters.get(&self.active_living_id) {
+                let center = to_screen(active.x, active.y - 24.0);
+                if let Some(tex) = anims.get_frame("pow:default", age, 16.0, false) {
+                    let pr = Rect::from_center_size(center, Vec2::splat(135.0));
+                    painter.image(tex.id(), pr, full_uv, Color32::WHITE);
+                }
+            }
+            let banner_rect = Rect::from_center_size(
+                Pos2::new(rect.center().x, rect.top() + 58.0),
+                Vec2::new(260.0, 38.0),
+            );
+            painter.rect_filled(
+                banner_rect,
+                8.0,
+                Color32::from_rgba_unmultiplied(180, 45, 20, 220),
+            );
+            painter.rect_stroke(
+                banner_rect,
+                8.0,
+                Stroke::new(2.0_f32, Color32::from_rgb(255, 226, 95)),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                banner_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "★ TUYỆT CHIÊU POW! ★",
+                egui::FontId::proportional(17.0),
+                Color32::from_rgb(255, 240, 140),
+            );
         }
 
         // Floating Damage Popups
@@ -984,7 +1264,6 @@ impl BattleState {
             };
             painter.circle_filled(Pos2::new(mx, my), 3.0, dot_col);
         }
-        // Camera viewport rectangle on minimap
         let cam_box = Rect::from_min_max(
             Pos2::new(mini_rect.left() + u0 * mini_rect.width(), mini_rect.top() + 1.0),
             Pos2::new(mini_rect.left() + u1 * mini_rect.width(), mini_rect.bottom() - 1.0),
@@ -995,7 +1274,8 @@ impl BattleState {
             Stroke::new(1.2_f32, Color32::WHITE),
             egui::StrokeKind::Inside,
         );
-        let mini_resp = ui.interact(mini_rect, ui.id().with("minimap"), egui::Sense::click_and_drag());
+        let mini_resp =
+            ui.interact(mini_rect, ui.id().with("minimap"), egui::Sense::click_and_drag());
         if (mini_resp.clicked() || mini_resp.dragged()) && max_cam_x > 0.0 {
             if let Some(pt) = mini_resp.interact_pointer_pos() {
                 let frac = ((pt.x - mini_rect.left()) / mini_rect.width()).clamp(0.0, 1.0);
@@ -1004,18 +1284,24 @@ impl BattleState {
             }
         }
 
-        // Post-match Result & 9-Card Reward Flip Panel
+        // Post-match Result & 9-Card Reward Flip Panel (`gameover.swf`)
         if self.game_over {
             ui.add_space(6.0);
             let my_res = self
                 .my_living_id
                 .and_then(|id| self.results.iter().find(|r| r.living_id == id));
+            let is_win = my_res.is_some_and(|r| r.is_win);
             let banner = match my_res {
                 Some(r) if r.is_win => "★ CHIẾN THẮNG! ★",
                 Some(_) => "THẤT BẠI",
                 None => "TRẬN ĐẤU KẾT THÚC",
             };
             ui.horizontal(|ui| {
+                if is_win {
+                    if let Some(tex) = ui_atlas.get("asset.experience.rightViewWin") {
+                        ui.image((tex.id(), Vec2::new(48.0, 42.0)));
+                    }
+                }
                 ui.heading(RichText::new(banner).color(Color32::from_rgb(255, 224, 110)));
                 if let Some(r) = my_res {
                     ui.label(format!(
@@ -1061,7 +1347,7 @@ impl BattleState {
             return return_to_room;
         }
 
-        // Bottom Gunny Battle HUD: Angle Wheel + Power Bar (with previous-shot tick) + Energy/POW + Actions
+        // Bottom Gunny Battle HUD powered by `game.swf` bitmaps!
         ui.add_space(4.0);
         if let Some(me) = self.my_living_id.and_then(|id| self.fighters.get(&id)).cloned() {
             if self.is_my_turn() {
@@ -1124,23 +1410,71 @@ impl BattleState {
             }
 
             egui::Frame::window(ui.style())
-                .inner_margin(egui::Margin::same(8))
+                .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        Self::draw_angle_wheel(ui, self.aim_angle, me.direction);
+                        Self::draw_angle_wheel(ui, ui_atlas, self.aim_angle, me.direction);
+
+                        // Real `asset.game.dander.bg` circular POW meter
+                        let (d_rect, d_resp) =
+                            ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::click());
+                        let dp = ui.painter();
+                        let dander_ratio = (me.dander as f32 / 200.0).clamp(0.0, 1.0);
+                        let dander_tint = if me.dander >= 200 {
+                            Color32::from_rgb(255, 230, 130)
+                        } else {
+                            Color32::WHITE
+                        };
+                        if !paint_symbol(dp, ui_atlas, "asset.game.dander.bg", d_rect, dander_tint)
+                        {
+                            dp.circle_filled(d_rect.center(), 28.0, Color32::from_rgb(40, 24, 24));
+                        }
+                        dp.text(
+                            d_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            if me.dander >= 200 {
+                                "POW!".into()
+                            } else {
+                                format!("{:.0}%", dander_ratio * 100.0)
+                            },
+                            egui::FontId::proportional(13.0),
+                            if me.dander >= 200 {
+                                Color32::from_rgb(255, 235, 110)
+                            } else {
+                                Color32::WHITE
+                            },
+                        );
+                        if d_resp.clicked() && self.is_my_turn() && me.dander >= 200 {
+                            self.pow_fx_started_at = Some(Instant::now());
+                            worker.send(NetCommand::BattleStunt);
+                        }
+
                         ui.vertical(|ui| {
-                            // Top row: Energy + POW + Quick Actions
+                            // Top row: Real Energy strip + Quick Actions
                             ui.horizontal(|ui| {
-                                ui.small(format!("Thể lực {}/240", me.energy));
-                                ui.add(
-                                    egui::ProgressBar::new((me.energy as f32 / 240.0).clamp(0.0, 1.0))
-                                        .desired_width(110.0),
+                                let (e_rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(118.0, 16.0),
+                                    egui::Sense::hover(),
                                 );
-                                ui.small(format!("Nộ {}/200", me.dander));
-                                ui.add(
-                                    egui::ProgressBar::new((me.dander as f32 / 200.0).clamp(0.0, 1.0))
-                                        .desired_width(110.0),
+                                let ep = ui.painter();
+                                paint_symbol(ep, ui_atlas, "asset.game.energy.back", e_rect, Color32::WHITE);
+                                let er = (me.energy as f32 / 240.0).clamp(0.0, 1.0);
+                                ep.rect_filled(
+                                    Rect::from_min_size(
+                                        e_rect.min + Vec2::new(2.0, 2.0),
+                                        Vec2::new((e_rect.width() - 4.0) * er, e_rect.height() - 4.0),
+                                    ),
+                                    2.0,
+                                    Color32::from_rgb(75, 200, 100),
                                 );
+                                ep.text(
+                                    e_rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    format!("Thể lực {}/240", me.energy),
+                                    egui::FontId::proportional(10.5),
+                                    Color32::WHITE,
+                                );
+
                                 ui.separator();
                                 let my_turn = self.is_my_turn();
                                 if ui
@@ -1162,9 +1496,13 @@ impl BattleState {
                                     });
                                 }
                                 if ui
-                                    .add_enabled(my_turn && me.dander >= 200, egui::Button::new("🔥 POW!"))
+                                    .add_enabled(
+                                        my_turn && me.dander >= 200,
+                                        egui::Button::new("🔥 POW!"),
+                                    )
                                     .clicked()
                                 {
+                                    self.pow_fx_started_at = Some(Instant::now());
                                     worker.send(NetCommand::BattleStunt);
                                 }
                                 if ui
@@ -1182,58 +1520,105 @@ impl BattleState {
                             });
 
                             ui.add_space(4.0);
-                            // Bottom row: Long Gunny Power Bar (0..100) with previous-shot tick + fine sliders
+                            // Bottom row: Real `game.swf` Power Bar (`rulingGrayStripAsset` + `rulingLightStripAsset` + `rulingAsset` + `rulingBtnAsset`)
                             ui.horizontal(|ui| {
-                                let bar_w = 420.0;
-                                let bar_h = 18.0;
-                                let (p_rect, _) =
-                                    ui.allocate_exact_size(Vec2::new(bar_w, bar_h), egui::Sense::hover());
-                                let bp = ui.painter();
-                                bp.rect_filled(p_rect, 4.0, Color32::from_rgb(16, 22, 36));
-                                let fill_w = (self.aim_power / 100.0).clamp(0.0, 1.0) * p_rect.width();
-                                bp.rect_filled(
-                                    Rect::from_min_size(p_rect.min, Vec2::new(fill_w, p_rect.height())),
-                                    4.0,
-                                    if self.charging {
-                                        Color32::from_rgb(245, 165, 40)
-                                    } else {
-                                        Color32::from_rgb(70, 175, 240)
-                                    },
+                                let bar_w = 460.0;
+                                let bar_h = 22.0;
+                                let (p_rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(bar_w, bar_h),
+                                    egui::Sense::hover(),
                                 );
-                                // 10-step ruler ticks
-                                for step in 1..10 {
-                                    let tx = p_rect.left() + p_rect.width() * (step as f32 / 10.0);
-                                    bp.line_segment(
-                                        [Pos2::new(tx, p_rect.top()), Pos2::new(tx, p_rect.bottom())],
-                                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 55)),
-                                    );
-                                }
-                                // Previous-shot marker tick (classic Gunny guide!)
-                                if let Some(prev) = self.last_power {
-                                    let px = p_rect.left() + (prev / 100.0).clamp(0.0, 1.0) * p_rect.width();
-                                    bp.line_segment(
-                                        [Pos2::new(px, p_rect.top() - 2.0), Pos2::new(px, p_rect.bottom() + 2.0)],
-                                        Stroke::new(2.5_f32, Color32::from_rgb(255, 70, 70)),
-                                    );
-                                }
-                                bp.rect_stroke(
+                                let bp = ui.painter();
+                                let drew_gray = paint_symbol(
+                                    bp,
+                                    ui_atlas,
+                                    "asset.game.rulingGrayStripAsset",
                                     p_rect,
-                                    4.0,
-                                    Stroke::new(1.2_f32, Color32::from_rgb(212, 161, 67)),
-                                    egui::StrokeKind::Inside,
+                                    Color32::WHITE,
+                                );
+                                if !drew_gray {
+                                    bp.rect_filled(p_rect, 4.0, Color32::from_rgb(16, 22, 36));
+                                }
+
+                                let frac = (self.aim_power / 100.0).clamp(0.0, 1.0);
+                                let fill_rect = Rect::from_min_size(
+                                    p_rect.min,
+                                    Vec2::new(p_rect.width() * frac, p_rect.height()),
+                                );
+                                if let Some(light_tex) =
+                                    ui_atlas.get("asset.game.rulingLightStripAsset")
+                                {
+                                    let clip_uv =
+                                        Rect::from_min_max(Pos2::ZERO, Pos2::new(frac, 1.0));
+                                    bp.image(light_tex.id(), fill_rect, clip_uv, Color32::WHITE);
+                                } else {
+                                    bp.rect_filled(
+                                        fill_rect,
+                                        4.0,
+                                        if self.charging {
+                                            Color32::from_rgb(245, 165, 40)
+                                        } else {
+                                            Color32::from_rgb(70, 175, 240)
+                                        },
+                                    );
+                                }
+
+                                // Ruler ticks overlay (`asset.game.rulingAsset`)
+                                paint_symbol(bp, ui_atlas, "asset.game.rulingAsset", p_rect, Color32::WHITE);
+
+                                // Previous-shot marker pin (`asset.game.rulingBtnAsset`)
+                                if let Some(prev) = self.last_power {
+                                    let px = p_rect.left()
+                                        + (prev / 100.0).clamp(0.0, 1.0) * p_rect.width();
+                                    let pin_rect = Rect::from_center_size(
+                                        Pos2::new(px, p_rect.center().y),
+                                        Vec2::new(16.0, 24.0),
+                                    );
+                                    if !paint_symbol(
+                                        bp,
+                                        ui_atlas,
+                                        "asset.game.rulingBtnAsset",
+                                        pin_rect,
+                                        Color32::WHITE,
+                                    ) {
+                                        bp.line_segment(
+                                            [
+                                                Pos2::new(px, p_rect.top() - 2.0),
+                                                Pos2::new(px, p_rect.bottom() + 2.0),
+                                            ],
+                                            Stroke::new(2.5_f32, Color32::from_rgb(255, 70, 70)),
+                                        );
+                                    }
+                                }
+
+                                let p_label = format!("Lực: {:.0} / 100  (Giữ Space nạp lực)", self.aim_power);
+                                bp.text(
+                                    p_rect.center() + Vec2::new(1.0, 1.0),
+                                    egui::Align2::CENTER_CENTER,
+                                    &p_label,
+                                    egui::FontId::proportional(11.5),
+                                    Color32::from_rgba_unmultiplied(0, 0, 0, 220),
                                 );
                                 bp.text(
                                     p_rect.center(),
                                     egui::Align2::CENTER_CENTER,
-                                    format!("Lực: {:.0} / 100  (Giữ Space nạp lực)", self.aim_power),
+                                    p_label,
                                     egui::FontId::proportional(11.5),
                                     Color32::WHITE,
                                 );
 
                                 ui.small("Góc:");
-                                ui.add(egui::DragValue::new(&mut self.aim_angle).range(0..=90).suffix("°"));
+                                ui.add(
+                                    egui::DragValue::new(&mut self.aim_angle)
+                                        .range(0..=90)
+                                        .suffix("°"),
+                                );
                                 ui.small("Lực:");
-                                ui.add(egui::DragValue::new(&mut self.aim_power).range(1.0..=100.0).speed(1.0));
+                                ui.add(
+                                    egui::DragValue::new(&mut self.aim_power)
+                                        .range(1.0..=100.0)
+                                        .speed(1.0),
+                                );
                             });
                         });
                     });

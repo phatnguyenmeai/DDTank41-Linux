@@ -5,6 +5,7 @@ use ddtank_proto::{bag_type, InventoryItem, InventoryUpdate, LoginSummary};
 use eframe::egui::{self, Color32, RichText, Vec2};
 
 use crate::avatar::{AvatarCache, IconCache};
+use crate::ui_assets::{paint_symbol, UiAtlasCache};
 use crate::worker::{NetCommand, NetWorker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,13 +161,32 @@ impl InventoryState {
         player: Option<&LoginSummary>,
         avatars: &mut AvatarCache,
         icons: &mut IconCache,
+        ui_atlas: &UiAtlasCache,
         male: bool,
     ) {
         let equip_bag = self.bags.get(&bag_type::EQUIP).cloned().unwrap_or_default();
         let prop_bag = self.bags.get(&bag_type::PROP).cloned().unwrap_or_default();
 
         ui.columns(2, |cols| {
-            // Left: Character Paper-doll + Equipped gear + Stats
+            // Left: Character Paper-doll + Equipped gear + Stats with bagandinfo2.swf backdrop
+            let raw_left = cols[0].available_rect_before_wrap();
+            let left_rect = egui::Rect::from_min_size(
+                raw_left.min,
+                Vec2::new(raw_left.width(), raw_left.height().min(365.0)),
+            );
+            if paint_symbol(
+                cols[0].painter(),
+                ui_atlas,
+                "bagAndInfo.info.personalInfoBgAsset",
+                left_rect,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 190),
+            ) {
+                cols[0].painter().rect_filled(
+                    left_rect,
+                    6.0,
+                    Color32::from_rgba_unmultiplied(16, 22, 38, 125),
+                );
+            }
             cols[0].horizontal(|ui| {
                 ui.group(|ui| {
                     let style = player.map(|p| p.style.as_str()).unwrap_or("");
@@ -250,6 +270,24 @@ impl InventoryState {
                 });
 
             cols[1].separator();
+            let raw_action = cols[1].available_rect_before_wrap();
+            let action_rect = egui::Rect::from_min_size(
+                raw_action.min,
+                Vec2::new(raw_action.width(), raw_action.height().min(96.0)),
+            );
+            if paint_symbol(
+                cols[1].painter(),
+                ui_atlas,
+                "bagAndInfo.bag.bagMoneyInfo",
+                action_rect,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 130),
+            ) {
+                cols[1].painter().rect_filled(
+                    action_rect,
+                    4.0,
+                    Color32::from_rgba_unmultiplied(16, 22, 38, 140),
+                );
+            }
             if let Some((b_type, slot)) = self.selected_bag_item {
                 let item_opt = if b_type == bag_type::EQUIP {
                     equip_bag.get(&slot)
@@ -326,6 +364,7 @@ impl InventoryState {
         player: Option<&LoginSummary>,
         avatars: &mut AvatarCache,
         icons: &mut IconCache,
+        ui_atlas: &UiAtlasCache,
         male: bool,
     ) {
         let Some(data) = data else {
@@ -350,9 +389,17 @@ impl InventoryState {
         let q = self.shop_search.to_lowercase();
 
         ui.horizontal_top(|ui| {
-            // Left preview column
+            // Left preview column with shop.swf BodyInfoBg & LeftMoneyPanel
             ui.vertical(|ui| {
-                ui.set_width(120.0);
+                ui.set_width(126.0);
+                let body_rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(124.0, 140.0));
+                paint_symbol(
+                    ui.painter(),
+                    ui_atlas,
+                    "asset.shop.BodyInfoBg",
+                    body_rect,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 210),
+                );
                 ui.group(|ui| {
                     ui.vertical_centered(|ui| {
                         ui.small("Nhân vật");
@@ -360,15 +407,58 @@ impl InventoryState {
                         if let Some(tex) = avatars.get_or_request(style, male, worker) {
                             ui.image((tex.id(), Vec2::new(84.0, 105.0)));
                         }
+                    });
+                });
+                ui.add_space(4.0);
+                let money_rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(124.0, 48.0));
+                if paint_symbol(
+                    ui.painter(),
+                    ui_atlas,
+                    "asset.shop.LeftMoneyPanel",
+                    money_rect,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 190),
+                ) {
+                    ui.painter().rect_filled(
+                        money_rect,
+                        4.0,
+                        Color32::from_rgba_unmultiplied(14, 20, 34, 165),
+                    );
+                }
+                ui.group(|ui| {
+                    ui.vertical_centered(|ui| {
                         if let Some(p) = player {
-                            ui.small(format!("Vàng: {}", p.gold));
-                            ui.small(format!("Xu: {}", p.money));
+                            ui.small(
+                                RichText::new(format!("Vàng: {}", p.gold))
+                                    .color(Color32::from_rgb(255, 224, 110)),
+                            );
+                            ui.small(
+                                RichText::new(format!("Xu: {}", p.money))
+                                    .color(Color32::from_rgb(130, 225, 255)),
+                            );
                         }
                     });
                 });
             });
 
-            // Right 2-column product card grid
+            // Right 2-column product card grid with shop.swf RightViewBg clamped to scroll height
+            let raw_right = ui.available_rect_before_wrap();
+            let right_rect = egui::Rect::from_min_size(
+                raw_right.min,
+                Vec2::new(raw_right.width(), 292.0),
+            );
+            if paint_symbol(
+                ui.painter(),
+                ui_atlas,
+                "asset.shop.RightViewBg",
+                right_rect,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+            ) {
+                ui.painter().rect_filled(
+                    right_rect,
+                    6.0,
+                    Color32::from_rgba_unmultiplied(14, 20, 34, 130),
+                );
+            }
             egui::ScrollArea::vertical()
                 .id_salt("shop_scroll")
                 .max_height(290.0)
@@ -458,8 +548,28 @@ impl InventoryState {
         worker: &NetWorker,
         data: Option<&GameData>,
         icons: &mut IconCache,
+        ui_atlas: &UiAtlasCache,
         male: bool,
     ) {
+        let raw_full = ui.available_rect_before_wrap();
+        let full_rect = egui::Rect::from_min_size(
+            raw_full.min,
+            Vec2::new(raw_full.width(), raw_full.height().min(370.0)),
+        );
+        if paint_symbol(
+            ui.painter(),
+            ui_atlas,
+            "asset.store.strengthBG",
+            full_rect,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 230),
+        ) {
+            ui.painter().rect_filled(
+                full_rect,
+                6.0,
+                Color32::from_rgba_unmultiplied(12, 16, 28, 100),
+            );
+        }
+
         let store_bag = self.bags.get(&bag_type::STORE).cloned().unwrap_or_default();
         ui.vertical_centered(|ui| {
             ui.strong(

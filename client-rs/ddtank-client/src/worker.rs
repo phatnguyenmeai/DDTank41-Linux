@@ -116,7 +116,13 @@ pub enum NetCommand {
         male: bool,
     },
     LoadMapThumb(i32),
-    LoadNpcSprite(String),
+    LoadCombatAnim {
+        key: String,
+        rel_path: String,
+        cache_path: String,
+        slice_sheet: bool,
+    },
+    LoadCrater(String),
     BattleDirection(i32),
     BattleMove {
         x: i32,
@@ -171,9 +177,15 @@ pub enum NetEvent {
         map_id: i32,
         bitmap: RgbaBitmap,
     },
-    NpcSpriteLoaded {
-        model_id: String,
-        bitmap: RgbaBitmap,
+    UiAtlasLoaded(std::collections::HashMap<String, RgbaBitmap>),
+    CombatAnimLoaded {
+        key: String,
+        frames: Vec<RgbaBitmap>,
+    },
+    CraterLoaded {
+        crater_id: String,
+        crater: RgbaBitmap,
+        brink: Option<RgbaBitmap>,
     },
     HallBgLoaded(RgbaBitmap),
     MapAssets {
@@ -201,6 +213,19 @@ pub enum NetEvent {
     Disconnected(String),
 }
 
+#[derive(Clone)]
+struct EventSender {
+    tx: mpsc::Sender<NetEvent>,
+    repaint: std::sync::Arc<dyn Fn() + Send + Sync + 'static>,
+}
+
+impl EventSender {
+    fn send(&self, evt: NetEvent) {
+        let _ = self.tx.send(evt);
+        (self.repaint)();
+    }
+}
+
 pub struct NetWorker {
     cmd_tx: tokio_mpsc::UnboundedSender<NetCommand>,
     evt_rx: Receiver<NetEvent>,
@@ -220,10 +245,11 @@ impl NetWorker {
                     .expect("tokio runtime");
 
                 rt.block_on(async move {
-                    let send = |evt: NetEvent| {
-                        let _ = evt_tx.send(evt);
-                        repaint();
+                    let ev = EventSender {
+                        tx: evt_tx,
+                        repaint: std::sync::Arc::new(repaint),
                     };
+                    let send = |evt: NetEvent| ev.send(evt);
 
                     let mut portal: Option<PortalClient> = None;
                     let mut session: Option<GameSession> = None;
@@ -393,24 +419,61 @@ impl NetWorker {
                                                 }
                                             }
                                         }
-                                        Some(NetCommand::LoadNpcSprite(model_id)) => {
+                                        Some(NetCommand::LoadCombatAnim {
+                                            key,
+                                            rel_path,
+                                            cache_path,
+                                            slice_sheet,
+                                        }) => {
                                             if let Some(p_ref) = portal.as_ref() {
-                                                let file_stem = model_id
-                                                    .rsplit('.')
-                                                    .next()
-                                                    .unwrap_or(&model_id)
-                                                    .to_lowercase();
-                                                let rel = format!("resource/image/game/living/{file_stem}.swf");
-                                                let cache = PathBuf::from(format!("cache/living/{file_stem}.swf"));
-                                                if let Some(swf_bytes) =
-                                                    fetch_cached_bytes(p_ref.base_url(), &rel, &cache).await
-                                                {
-                                                    if let Some(bitmap) =
-                                                        crate::ui_assets::extract_npc_sprite(&swf_bytes)
+                                                let base = p_ref.base_url().clone();
+                                                let ev_bg = ev.clone();
+                                                tokio::spawn(async move {
+                                                    if let Some(swf_bytes) = fetch_cached_bytes(
+                                                        &base,
+                                                        &rel_path,
+                                                        &PathBuf::from(&cache_path),
+                                                    )
+                                                    .await
                                                     {
-                                                        send(NetEvent::NpcSpriteLoaded { model_id, bitmap });
+                                                        let frames = crate::ui_assets::extract_swf_frames(
+                                                            &swf_bytes,
+                                                            24,
+                                                            18,
+                                                            slice_sheet,
+                                                        );
+                                                        if !frames.is_empty() {
+                                                            ev_bg.send(NetEvent::CombatAnimLoaded {
+                                                                key,
+                                                                frames,
+                                                            });
+                                                        }
                                                     }
-                                                }
+                                                });
+                                            }
+                                        }
+                                        Some(NetCommand::LoadCrater(crater_id)) => {
+                                            if let Some(p_ref) = portal.as_ref() {
+                                                let base = p_ref.base_url().clone();
+                                                let ev_bg = ev.clone();
+                                                tokio::spawn(async move {
+                                                    let http = reqwest::Client::new();
+                                                    let c_rel = format!("resource/image/bomb/crater/{crater_id}/crater.png");
+                                                    let b_rel = format!("resource/image/bomb/crater/{crater_id}/craterbrink.png");
+                                                    let c_cache = PathBuf::from(format!("cache/crater/{crater_id}_crater.png"));
+                                                    let b_cache = PathBuf::from(format!("cache/crater/{crater_id}_brink.png"));
+                                                    let (crater, brink) = tokio::join!(
+                                                        fetch_cached_image(&http, &base, &c_rel, &c_cache),
+                                                        fetch_cached_image(&http, &base, &b_rel, &b_cache),
+                                                    );
+                                                    if let Some(crater) = crater {
+                                                        ev_bg.send(NetEvent::CraterLoaded {
+                                                            crater_id,
+                                                            crater,
+                                                            brink,
+                                                        });
+                                                    }
+                                                });
                                             }
                                         }
                                         Some(NetCommand::BattleDirection(dir)) => {
@@ -450,7 +513,7 @@ impl NetWorker {
                                         }
                                         Some(other) => {
                                             conn = None;
-                                            handle_command(other, &mut portal, &mut session, &mut http_info, &mut conn, &send).await;
+                                            handle_command(other, &mut portal, &mut session, &mut http_info, &mut conn, &ev).await;
                                         }
                                     }
                                 }
@@ -561,7 +624,7 @@ impl NetWorker {
                             let Some(cmd) = cmd_rx.recv().await else {
                                 break;
                             };
-                            handle_command(cmd, &mut portal, &mut session, &mut http_info, &mut conn, &send).await;
+                            handle_command(cmd, &mut portal, &mut session, &mut http_info, &mut conn, &ev).await;
                         }
                     }
                 });
@@ -590,8 +653,9 @@ async fn handle_command(
     session: &mut Option<GameSession>,
     http_info: &mut Option<HttpLoginInfo>,
     conn: &mut Option<GameConnection>,
-    send: &impl Fn(NetEvent),
+    ev: &EventSender,
 ) {
+    let send = |evt: NetEvent| ev.send(evt);
     match cmd {
         NetCommand::Register {
             server_url,
@@ -636,7 +700,7 @@ async fn handle_command(
             match info_opt {
                 Some(info) if !info.is_first && info.player_id > 0 && !info.nickname.is_empty() => {
                     *http_info = Some(info.clone());
-                    fetch_servers_and_data(&p, info, send).await;
+                    fetch_servers_and_data(&p, info, ev).await;
                 }
                 _ => {
                     send(NetEvent::NeedCharacter);
@@ -659,7 +723,7 @@ async fn handle_command(
             match p.request_login(sess, &road_key, &nickname).await {
                 Ok(Some(info)) => {
                     *http_info = Some(info.clone());
-                    fetch_servers_and_data(p, info, send).await;
+                    fetch_servers_and_data(p, info, ev).await;
                 }
                 Ok(None) => send(NetEvent::Error("Tạo nhân vật xong nhưng Login.ashx chưa trả dữ liệu.".into())),
                 Err(e) => send(NetEvent::Error(e.to_string())),
@@ -695,65 +759,124 @@ async fn handle_command(
 async fn fetch_servers_and_data(
     portal: &PortalClient,
     info: HttpLoginInfo,
-    send: &impl Fn(NetEvent),
+    ev: &EventSender,
 ) {
     match portal.server_list().await {
-        Ok(servers) => send(NetEvent::ServerList { info, servers }),
+        Ok(servers) => ev.send(NetEvent::ServerList { info, servers }),
         Err(e) => {
-            send(NetEvent::Error(format!("Không lấy được ServerList: {e}")));
+            ev.send(NetEvent::Error(format!("Không lấy được ServerList: {e}")));
             return;
         }
     }
 
-    send(NetEvent::Status("Đang tải dữ liệu XML game (cache cục bộ)...".into()));
+    ev.send(NetEvent::Status("Đang tải dữ liệu XML game (cache cục bộ)...".into()));
     let cache_dir = PathBuf::from("cache/xml");
     match GameData::load_from_server(portal.base_url(), Some(&cache_dir)).await {
         Ok(data) => {
             let items = data.items.len();
             let maps = data.maps.len();
             let balls = data.balls.len();
-            send(NetEvent::GameDataLoaded {
+            ev.send(NetEvent::GameDataLoaded {
                 items,
                 maps,
                 balls,
                 data,
             });
         }
-        Err(e) => send(NetEvent::PacketLog(format!("Cảnh báo: không tải được XML: {e}"))),
+        Err(e) => ev.send(NetEvent::PacketLog(format!("Cảnh báo: không tải được XML: {e}"))),
     }
 
-    if let Some(swf_bytes) = fetch_cached_bytes(
-        portal.base_url(),
-        "flash/audio.swf",
-        &PathBuf::from("cache/sound/audio.swf"),
-    )
-    .await
-    {
-        send(NetEvent::SfxBankLoaded(swf_bytes));
-    }
-    if let Some(bgm_bytes) = fetch_cached_bytes(
-        portal.base_url(),
-        "resource/sound/062.flv",
-        &PathBuf::from("cache/sound/062.flv"),
-    )
-    .await
-    {
-        send(NetEvent::BgmLoaded {
-            track_id: "062".into(),
-            bytes: bgm_bytes,
-        });
-    }
-    if let Some(hall_swf) = fetch_cached_bytes(
-        portal.base_url(),
-        "flash/ui/vietnam/swf/hall.swf",
-        &PathBuf::from("cache/ui/hall.swf"),
-    )
-    .await
-    {
-        if let Some(bmp) = crate::ui_assets::extract_hall_background(&hall_swf) {
-            send(NetEvent::HallBgLoaded(bmp));
+    // Stream audio, hall backdrop, all 10 UI SWF atlases, and default combat VFX in background
+    let base_url = portal.base_url().clone();
+    let ev_bg = ev.clone();
+    tokio::spawn(async move {
+        if let Some(swf_bytes) = fetch_cached_bytes(
+            &base_url,
+            "flash/audio.swf",
+            &PathBuf::from("cache/sound/audio.swf"),
+        )
+        .await
+        {
+            ev_bg.send(NetEvent::SfxBankLoaded(swf_bytes));
         }
-    }
+        if let Some(bgm_bytes) = fetch_cached_bytes(
+            &base_url,
+            "resource/sound/062.flv",
+            &PathBuf::from("cache/sound/062.flv"),
+        )
+        .await
+        {
+            ev_bg.send(NetEvent::BgmLoaded {
+                track_id: "062".into(),
+                bytes: bgm_bytes,
+            });
+        }
+        if let Some(hall_swf) = fetch_cached_bytes(
+            &base_url,
+            "flash/ui/vietnam/swf/hall.swf",
+            &PathBuf::from("cache/ui/hall.swf"),
+        )
+        .await
+        {
+            if let Some(bmp) = crate::ui_assets::extract_hall_background(&hall_swf) {
+                ev_bg.send(NetEvent::HallBgLoaded(bmp));
+            }
+        }
+
+        let ui_packs: &[(&str, &[&str])] = &[
+            ("toolbar", crate::ui_assets::TOOLBAR_SYMBOLS),
+            ("roomlist", crate::ui_assets::ROOMLIST_SYMBOLS),
+            ("room", crate::ui_assets::ROOM_SYMBOLS),
+            ("game", crate::ui_assets::GAME_HUD_SYMBOLS),
+            ("gameover", crate::ui_assets::GAMEOVER_SYMBOLS),
+            ("bagandinfo2", crate::ui_assets::BAG_SYMBOLS),
+            ("shop", crate::ui_assets::SHOP_SYMBOLS),
+            ("store", crate::ui_assets::STORE_SYMBOLS),
+            ("email", crate::ui_assets::EMAIL_SYMBOLS),
+            ("quest", crate::ui_assets::QUEST_SYMBOLS),
+        ];
+        for &(swf_name, symbols) in ui_packs {
+            let rel = format!("flash/ui/vietnam/swf/{swf_name}.swf");
+            let cache = PathBuf::from(format!("cache/ui/{swf_name}.swf"));
+            if let Some(bytes) = fetch_cached_bytes(&base_url, &rel, &cache).await {
+                let extracted = crate::ui_assets::extract_swf_symbols(&bytes, symbols);
+                if !extracted.is_empty() {
+                    ev_bg.send(NetEvent::UiAtlasLoaded(extracted));
+                }
+            }
+        }
+
+        if let Some(bytes) = fetch_cached_bytes(
+            &base_url,
+            "resource/image/skill/1.swf",
+            &PathBuf::from("cache/combat/skill_1.swf"),
+        )
+        .await
+        {
+            let frames = crate::ui_assets::extract_swf_frames(&bytes, 24, 12, true);
+            if !frames.is_empty() {
+                ev_bg.send(NetEvent::CombatAnimLoaded {
+                    key: "proj:default".into(),
+                    frames,
+                });
+            }
+        }
+        if let Some(bytes) = fetch_cached_bytes(
+            &base_url,
+            "resource/image/skilleffect/effect001.swf",
+            &PathBuf::from("cache/combat/effect001.swf"),
+        )
+        .await
+        {
+            let frames = crate::ui_assets::extract_swf_frames(&bytes, 24, 16, false);
+            if !frames.is_empty() {
+                ev_bg.send(NetEvent::CombatAnimLoaded {
+                    key: "pow:default".into(),
+                    frames,
+                });
+            }
+        }
+    });
 }
 
 async fn fetch_cached_bytes(

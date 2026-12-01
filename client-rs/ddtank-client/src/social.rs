@@ -5,6 +5,7 @@ use ddtank_net::MailEntry;
 use ddtank_proto::QuestProgress;
 use eframe::egui::{self, Color32, RichText};
 
+use crate::ui_assets::{paint_symbol, UiAtlasCache};
 use crate::worker::{NetCommand, NetWorker};
 
 #[derive(Default)]
@@ -33,7 +34,26 @@ impl SocialState {
         }
     }
 
-    pub fn ui_mail(&mut self, ui: &mut egui::Ui, worker: &NetWorker) {
+    pub fn ui_mail(&mut self, ui: &mut egui::Ui, worker: &NetWorker, ui_atlas: &UiAtlasCache) {
+        let raw_full = ui.available_rect_before_wrap();
+        let full_rect = egui::Rect::from_min_size(
+            raw_full.min,
+            egui::Vec2::new(raw_full.width(), raw_full.height().min(365.0)),
+        );
+        if paint_symbol(
+            ui.painter(),
+            ui_atlas,
+            "asset.email.personBG",
+            full_rect,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 70),
+        ) {
+            ui.painter().rect_filled(
+                full_rect,
+                6.0,
+                Color32::from_rgba_unmultiplied(16, 22, 36, 155),
+            );
+        }
+
         ui.horizontal(|ui| {
             ui.strong(
                 RichText::new(format!("Hòm thư ({} thư)", self.mails.len()))
@@ -96,6 +116,18 @@ impl SocialState {
                     });
                     ui.add_space(10.0);
                     if m.gold > 0 || m.money > 0 || m.has_annex {
+                        let att_rect = ui.available_rect_before_wrap();
+                        let att_bg = egui::Rect::from_min_size(
+                            att_rect.min,
+                            egui::Vec2::new(att_rect.width(), 52.0),
+                        );
+                        paint_symbol(
+                            ui.painter(),
+                            ui_atlas,
+                            "asset.email.DiamondBg",
+                            att_bg,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 110),
+                        );
                         ui.group(|ui| {
                             ui.strong("Đính kèm:");
                             ui.horizontal(|ui| {
@@ -131,7 +163,13 @@ impl SocialState {
         self.selected_mail_id = selected;
     }
 
-    pub fn ui_quests(&mut self, ui: &mut egui::Ui, worker: &NetWorker, data: Option<&GameData>) {
+    pub fn ui_quests(
+        &mut self,
+        ui: &mut egui::Ui,
+        worker: &NetWorker,
+        data: Option<&GameData>,
+        ui_atlas: &UiAtlasCache,
+    ) {
         ui.strong(
             RichText::new(format!("Nhiệm vụ đang nhận ({})", self.quests.len()))
                 .size(15.0)
@@ -152,6 +190,24 @@ impl SocialState {
         let mut selected = self.selected_quest_id;
 
         ui.columns(2, |cols| {
+            let raw_left = cols[0].available_rect_before_wrap();
+            let left_rect = egui::Rect::from_min_size(
+                raw_left.min,
+                egui::Vec2::new(raw_left.width(), raw_left.height().min(320.0)),
+            );
+            if paint_symbol(
+                cols[0].painter(),
+                ui_atlas,
+                "asset.core.quest.leftBGStyle1",
+                left_rect,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 115),
+            ) {
+                cols[0].painter().rect_filled(
+                    left_rect,
+                    6.0,
+                    Color32::from_rgba_unmultiplied(16, 22, 36, 145),
+                );
+            }
             cols[0].strong("Danh sách nhiệm vụ:");
             egui::ScrollArea::vertical()
                 .id_salt("quest_list_scroll")
@@ -181,6 +237,17 @@ impl SocialState {
                     let title = tpl.map(|t| t.title.as_str()).unwrap_or("Nhiệm vụ");
                     cols[1].group(|ui| {
                         ui.set_min_width(ui.available_width());
+                        let title_rect = egui::Rect::from_min_size(
+                            ui.cursor().min,
+                            egui::Vec2::new(ui.available_width(), 24.0),
+                        );
+                        paint_symbol(
+                            ui.painter(),
+                            ui_atlas,
+                            "asset.core.quest.titleBG",
+                            title_rect,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 160),
+                        );
                         ui.strong(
                             RichText::new(format!("#{qid} {title}"))
                                 .size(14.0)
