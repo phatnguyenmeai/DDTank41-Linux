@@ -50,6 +50,8 @@ namespace Game.Base
 			{
 				connectedSocket = e.AcceptSocket;
 				connectedSocket.SendBufferSize = SEND_BUFF_SIZE;
+				// Game packets are small and latency-sensitive: don't let Nagle hold them back.
+				connectedSocket.NoDelay = true;
 				BaseClient newClient = GetNewClient();
 				try
 				{

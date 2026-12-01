@@ -1,0 +1,18 @@
+[package]
+name = "ddtank-net"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bytes.workspace = true
+ddtank-proto = { path = "../ddtank-proto" }
+futures-util.workspace = true
+md5.workspace = true
+quick-xml.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+url.workspace = true

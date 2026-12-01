@@ -1,0 +1,14 @@
+[package]
+name = "ddtank-data"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+flate2.workspace = true
+quick-xml.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true

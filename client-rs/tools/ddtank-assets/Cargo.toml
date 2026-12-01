@@ -1,0 +1,13 @@
+[package]
+name = "ddtank-assets"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+clap.workspace = true
+flate2.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+swf.workspace = true

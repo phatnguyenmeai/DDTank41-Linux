@@ -12,3 +12,7 @@ resource/
 resource-cache/
 /resource-cache
 __pycache__/
+client-rs/target/
+client-rs/cache/
+ddtank-client.json
+

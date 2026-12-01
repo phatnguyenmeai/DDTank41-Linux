@@ -1,0 +1,13 @@
+[package]
+name = "ddtank-bot"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+clap.workspace = true
+ddtank-net = { path = "../../crates/ddtank-net" }
+ddtank-proto = { path = "../../crates/ddtank-proto" }
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

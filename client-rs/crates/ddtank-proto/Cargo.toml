@@ -1,0 +1,12 @@
+[package]
+name = "ddtank-proto"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+rand.workspace = true
+rsa.workspace = true
+thiserror.workspace = true
