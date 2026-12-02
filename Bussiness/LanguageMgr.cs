@@ -106,10 +106,13 @@ namespace Bussiness
                 }
                 return translated == null ? translateId : translated; ;
             }
-            else
+            // Many keys in the language file lack the "Game.Server." prefix that the code uses.
+            const string prefix = "Game.Server.";
+            if (translateId.StartsWith(prefix) && LangsSentences.ContainsKey(translateId.Substring(prefix.Length)))
             {
-                return translateId;
+                return GetTranslation(translateId.Substring(prefix.Length), args);
             }
+            return translateId;
         }
     }
 }

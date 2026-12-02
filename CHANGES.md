@@ -94,6 +94,11 @@ The original GameAdmin site (WebForms) runs again on .NET 8 (`GameAdmin.Web`), w
 
 ### Game server
 
+- **Messages shown as raw keys or in Chinese:** about 900 NPC/boss lines, mail and notices in
+  `Language-vn.txt` were still Chinese; they are now Vietnamese. 27 keys used by the code were missing
+  (e.g. `UserSendMailHandler.GoldNotEnought`, card reset, fusion mail) and showed as the key name; they are added.
+  `LanguageMgr` now also finds keys written as `Game.Server.X` when the file has `X`.
+
 - **Bot stuck at 0% loading** now and then: the game server handled the fight server's packets on several
   threads, so the "start loading" packet could arrive at the bot before the bot knew its own game. The bot's
   reply was dropped. Packets are now handled in order.
