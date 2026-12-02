@@ -1192,6 +1192,13 @@
                     { id: 201567, count: 999, valid: 0, str: 0, comp: 0 }  // Đá Manh Hóa
                 ]
             },
+            trainWater3: {
+                title: "Quà: Nước Tu Luyện Cấp 3 x99,999",
+                content: "99,999 Nước tu luyện cấp 3.",
+                items: [
+                    { id: 40003, count: 99999, valid: 0, str: 0, comp: 0 } // nước tu luyện cấp 3 (MaxCount 9999 -> auto-split)
+                ]
+            },
             beadsDmg5: {
                 title: "Quà Top: 5x S-Châu Báu Sát Thương Lv5",
                 content: "5 viên SChâu báu thuộc tính - Sát thương Lv5.",
@@ -1494,6 +1501,10 @@
                     <button type="button" class="qa-btn" onclick="applyTopPack('pets')">
                         <span class="qa-btn-name">&#128009; Pet 5 Sao &amp; Manh Hóa</span>
                         <span class="qa-btn-desc">Rồng Băng Giá, Phượng Hoàng Lửa, Huyền Vũ, Đá MH, Thức ăn</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('trainWater3')">
+                        <span class="qa-btn-name">&#128167; Nước Tu Luyện Cấp 3 x99,999</span>
+                        <span class="qa-btn-desc">99,999 nước tu luyện cấp 3 (tự chia thư theo giới hạn stack)</span>
                     </button>
                     <button type="button" class="qa-btn" onclick="applyTopPack('beadsDmg5')">
                         <span class="qa-btn-name">&#128165; 5x S-Sát Thương Lv5</span>

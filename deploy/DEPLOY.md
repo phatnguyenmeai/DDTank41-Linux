@@ -14,9 +14,8 @@ Chỉ **port 16200** cần mở ra internet. Admin (16201) và MariaDB (16207) c
   compose ở `/opt/ddtank41/deploy/docker`. Containers: `ddtank-game-1`, `ddtank-mariadb-1`.
 - `DDTANK_PUBLIC_URL=http://51.79.144.168:16200` (HTTP thuần, chưa có domain/HTTPS). `resource-cache` mới ~128 MB.
 - Backup tự động đã cài ngày 2026-12-02 (xem mục 4). Các file `.sql` trong `/root` là của project khác.
-- **Cảnh báo bảo mật:** `.env` đặt `DDTANK_ADMIN_BIND=0.0.0.0` nên admin (16201, HTTP, chỉ có mật khẩu) đang lộ ra internet.
-  Docker publish port bỏ qua `ufw`, nên việc `ufw` không liệt kê 16200/16201 không có nghĩa là chúng bị chặn. Nên xoá dòng đó
-  và dùng SSH tunnel (mục 2).
+- **Admin (16201) cố ý mở ra internet:** `.env` đặt `DDTANK_ADMIN_BIND=0.0.0.0` (chủ server đã quyết định giữ nguyên, 2026-12-02);
+  admin chỉ có mật khẩu, HTTP thuần. Docker publish port bỏ qua `ufw`.
 
 ## 1. Cài mới
 

@@ -20,7 +20,7 @@ namespace Fighting.Server.Rooms
 
         /// <summary>
         /// Milliseconds a Match room waits for a human opponent before an AutoBot is requested.
-        /// appSettings "AutoBotWaitSeconds" (0 = request a bot immediately); default 15s.
+        /// appSettings "AutoBotWaitSeconds" (0 = request a bot immediately); default 5s.
         /// </summary>
         public static readonly long AUTO_BOT_WAIT_MS = ReadAutoBotWaitMs();
 
@@ -407,7 +407,7 @@ namespace Fighting.Server.Rooms
         {
             if (!int.TryParse(System.Configuration.ConfigurationManager.AppSettings["AutoBotWaitSeconds"], out int seconds))
             {
-                return 15000L;
+                return 5000L;
             }
             return seconds <= 0 ? 0L : seconds * 1000L;
         }
