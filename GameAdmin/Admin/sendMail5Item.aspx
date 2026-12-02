@@ -1192,6 +1192,61 @@
                     { id: 201567, count: 999, valid: 0, str: 0, comp: 0 }  // Đá Manh Hóa
                 ]
             },
+            cardsAll: {
+                title: "Quà: Full Bộ Thẻ Bài (49 thẻ)",
+                content: "Đủ 49 thẻ bài: Huyệt Ma Kiến, Vương Thành Gà, Bộ Lạc, Pháo Đài, Goblin, Đấu Trường Gà, Vòng Xoáy Thời Gian, Dũng Sĩ Thi Đấu...",
+                items: [
+                    { id: 314101, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314102, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314103, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314104, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314105, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314106, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314107, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314108, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314109, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314110, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314111, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314112, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314113, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314114, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314115, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314116, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314117, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314118, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314119, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314120, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314121, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314122, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314123, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314124, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314125, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314126, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314127, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314128, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314129, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314130, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314131, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314132, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314133, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314134, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314135, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314136, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314137, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314138, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314139, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314140, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314141, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314142, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314143, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314144, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314145, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314146, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314147, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314148, count: 1, valid: 0, str: 0, comp: 0 },
+                    { id: 314149, count: 1, valid: 0, str: 0, comp: 0 }
+                ]
+            },
             trainWater3: {
                 title: "Quà: Nước Tu Luyện Cấp 3 x99,999",
                 content: "99,999 Nước tu luyện cấp 3.",
@@ -1501,6 +1556,10 @@
                     <button type="button" class="qa-btn" onclick="applyTopPack('pets')">
                         <span class="qa-btn-name">&#128009; Pet 5 Sao &amp; Manh Hóa</span>
                         <span class="qa-btn-desc">Rồng Băng Giá, Phượng Hoàng Lửa, Huyền Vũ, Đá MH, Thức ăn</span>
+                    </button>
+                    <button type="button" class="qa-btn" onclick="applyTopPack('cardsAll')">
+                        <span class="qa-btn-name">&#127183; Full Bộ Thẻ Bài (49 thẻ)</span>
+                        <span class="qa-btn-desc">Toàn bộ thẻ bài trong game, mỗi loại x1 (dùng 49/50 ô)</span>
                     </button>
                     <button type="button" class="qa-btn" onclick="applyTopPack('trainWater3')">
                         <span class="qa-btn-name">&#128167; Nước Tu Luyện Cấp 3 x99,999</span>
