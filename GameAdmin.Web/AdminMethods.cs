@@ -879,6 +879,27 @@ namespace GameAdmin.Web
             return new { Saved = saved, Reloaded = reloaded };
         }
 
+        /// <summary>Seconds a PvP room waits for a human before a bot joins (Server_Config "AutoBotWaitSeconds", default 5).</summary>
+        public static int GetBotWaitSeconds()
+        {
+            using ServiceBussiness business = new ServiceBussiness();
+            ServerProperty property = business.GetServerPropertyByKey("AutoBotWaitSeconds");
+            return property != null && int.TryParse(property.Value, out int seconds) ? seconds : 5;
+        }
+
+        /// <summary>The fighting server re-reads this value every few seconds.</summary>
+        public static object SetBotWaitSeconds(int Seconds)
+        {
+            if (Seconds < 0 || Seconds > 600)
+            {
+                return new { Saved = false };
+            }
+            using ServiceBussiness business = new ServiceBussiness();
+            bool saved = business.UpdateServerPropertyByKey("AutoBotWaitSeconds", Seconds.ToString());
+            if (saved) log.InfoFormat("AutoBotWaitSeconds = {0}", Seconds);
+            return new { Saved = saved };
+        }
+
         /// <summary>The server notices (Edictum_List) for the "Thông báo" page (Admin/notice.aspx).</summary>
         public static object GetEdictums()
         {

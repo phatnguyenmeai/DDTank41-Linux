@@ -43,6 +43,12 @@
             <td><label for="SkipCheckCode">Không hiện mã xác nhận chống bot (chọn số) trong game</label><br /><span class="key">SkipCheckCode</span></td>
         </tr>
     </table>
+    <p>
+        <label for="BotWait">Thời gian chờ người chơi thật trước khi ghép bot (giây, 0 = ghép bot ngay):</label>
+        <input type="number" id="BotWait" min="0" max="600" style="width:70px" disabled="disabled" />
+        <input type="button" id="BotWaitSave" value="Lưu" disabled="disabled" />
+        <br /><span class="key">AutoBotWaitSeconds — áp dụng sau tối đa vài giây, không cần khởi động lại</span>
+    </p>
     <div id="configMsg"></div>
     <script type="text/javascript">
         $(function () {
@@ -65,6 +71,22 @@
                 error: function () {
                     show("Không tải được cấu hình.", false);
                 }
+            });
+            $j.ajax({
+                type: "POST", url: "mainRequest.ashx/GetBotWaitSeconds", data: "{}",
+                contentType: "application/json; charset=utf-8", dataType: "json",
+                success: function (r) { $j("#BotWait").val(r.d).prop("disabled", false); $j("#BotWaitSave").prop("disabled", false); }
+            });
+            $j("#BotWaitSave").click(function () {
+                var secs = parseInt($j("#BotWait").val(), 10);
+                if (isNaN(secs) || secs < 0 || secs > 600) { show("Nhập số giây từ 0 đến 600.", false); return; }
+                $j.ajax({
+                    type: "POST", url: "mainRequest.ashx/SetBotWaitSeconds",
+                    data: JSON.stringify({ Seconds: secs }),
+                    contentType: "application/json; charset=utf-8", dataType: "json",
+                    success: function (r) { show(r.d.Saved ? "Đã lưu thời gian chờ bot: " + secs + "s." : "Lưu thất bại!", r.d.Saved); },
+                    error: function () { show("Lưu thất bại!", false); }
+                });
             });
             $j(".gameOption").change(function () {
                 var box = $j(this);

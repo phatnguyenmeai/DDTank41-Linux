@@ -22,7 +22,36 @@ namespace Fighting.Server.Rooms
         /// Milliseconds a Match room waits for a human opponent before an AutoBot is requested.
         /// appSettings "AutoBotWaitSeconds" (0 = request a bot immediately); default 5s.
         /// </summary>
-        public static readonly long AUTO_BOT_WAIT_MS = ReadAutoBotWaitMs();
+        private static long m_autoBotWaitMs = ReadAutoBotWaitMs();
+
+        private static long m_nextWaitReloadTick = 0L;
+
+        /// <summary>Current wait; Server_Config "AutoBotWaitSeconds" (admin page) overrides the appSettings value.</summary>
+        public static long AUTO_BOT_WAIT_MS => m_autoBotWaitMs;
+
+        private static void ReloadAutoBotWait(long now)
+        {
+            if (m_nextWaitReloadTick > now)
+            {
+                return;
+            }
+            m_nextWaitReloadTick = now + 5000L;
+            try
+            {
+                using (Bussiness.ServiceBussiness sb = new Bussiness.ServiceBussiness())
+                {
+                    var p = sb.GetServerPropertyByKey("AutoBotWaitSeconds");
+                    if (p != null && int.TryParse(p.Value, out int seconds))
+                    {
+                        m_autoBotWaitMs = seconds <= 0 ? 0L : seconds * 1000L;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Warn("Reloading AutoBotWaitSeconds failed", ex);
+            }
+        }
 
         public static readonly int CLEAR_ROOM_INTERVAL = 250;
 
@@ -86,6 +115,7 @@ namespace Fighting.Server.Rooms
                 try
                 {
                     ExecuteActions();
+                    ReloadAutoBotWait(start);
                     if (m_nextPickTick <= start)
                     {
                         m_nextPickTick += PICK_UP_INTERVAL;

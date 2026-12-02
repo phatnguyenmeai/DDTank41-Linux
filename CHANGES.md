@@ -37,7 +37,7 @@ once.
 ### Battles and bots
 
 - **Admin SendMail quick actions:** "Nước tu luyện cấp 3 x99,999" and "Full bộ thẻ bài" (49 cards).
-- **Bots join after a short wait:** `AutoBotWaitSeconds` is 5 in `Fighting.Service/App.config` (0 = immediately;
+- **Bots join after a short wait:** set on the admin "Cấu hình" page (`AutoBotWaitSeconds`, default 5, applies within ~5 s); `Fighting.Service/App.config` holds the fallback (0 = immediately;
   override with `DDTANK_AUTOBOT_WAIT_SECONDS`). The original waited about 20 seconds for real players before falling back to a bot.
 - **How many bots:** in the PvP room, the host chooses with the **"Đấu với: N bot"** button how many bots
   (1-4) matchmaking falls back to.
